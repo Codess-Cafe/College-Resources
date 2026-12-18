@@ -62,7 +62,7 @@ class _AdminWorkspaceState extends State<AdminWorkspace> {
   @override
   Widget build(BuildContext context) {
     final session = SavedSession.of(context);
-    if (session.auth.role != MockRole.administrator) {
+    if (session.auth.role != MockRole.admin) {
       return _AdminAccessGate(session: session);
     }
     _ensureLoaded(session);
@@ -947,7 +947,7 @@ class _AdminWorkspaceState extends State<AdminWorkspace> {
 
   String _contributorName(ContributionEntry entry) =>
       entry.contributorId == 'codess-demo-student'
-      ? 'Demo student'
+      ? 'Demo user'
       : entry.contributorId ?? 'Unknown contributor';
 
   String _date(DateTime value) =>
@@ -1008,7 +1008,7 @@ class _AdminAccessGate extends StatelessWidget {
                   ),
                   const SizedBox(height: 10),
                   const Text(
-                    'This demo role is simulated and stored locally. It is not production authentication or a security boundary.',
+                    'This development role is simulated locally. Production authentication must use a backend-issued secure session.',
                     style: TextStyle(color: AppColors.muted),
                   ),
                   const SizedBox(height: 20),
@@ -1017,17 +1017,11 @@ class _AdminAccessGate extends StatelessWidget {
                     child: FilledButton(
                       onPressed: session.loading
                           ? null
-                          : () async {
-                              try {
-                                await session.auth.signInAsAdministrator();
-                              } catch (error) {
-                                if (context.mounted) _showError(context, error);
-                              }
-                            },
+                          : () => context.go('/login?from=/admin'),
                       child: Text(
                         session.loading
-                            ? 'Restoring demo state…'
-                            : 'Continue as demo administrator',
+                            ? 'Restoring session…'
+                            : 'Sign in with admin credentials',
                       ),
                     ),
                   ),
@@ -1200,7 +1194,7 @@ class _ContributionReviewDialogState extends State<_ContributionReviewDialog> {
                     values: {
                       'Contributor':
                           entry.contributorId == 'codess-demo-student'
-                          ? 'Demo student'
+                          ? 'Demo user'
                           : entry.contributorId ?? 'Unknown',
                       'Institution': offering?.institution ?? 'Unavailable',
                       'Programme': offering?.branch ?? 'Unavailable',

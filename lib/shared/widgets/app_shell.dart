@@ -223,16 +223,22 @@ class _HomeAccountButton extends StatelessWidget {
       );
     }
     final roleLabel = switch (role) {
-      MockRole.student => 'Demo student',
-      MockRole.moderator => 'Demo moderator',
-      MockRole.administrator => 'Demo administrator',
+      MockRole.user => 'Demo user',
+      MockRole.contributor => 'Demo contributor',
+      MockRole.admin => 'Demo administrator',
     };
     return PopupMenuButton<_AccountAction>(
       tooltip: 'Account menu: $roleLabel',
       onSelected: (action) async {
         switch (action) {
           case _AccountAction.workspace:
-            context.go(role == MockRole.administrator ? '/admin' : '/profile');
+            context.go(
+              role == MockRole.admin
+                  ? '/admin'
+                  : role == MockRole.contributor
+                  ? '/contributor'
+                  : '/profile',
+            );
           case _AccountAction.switchRole:
             await showMockLogin(context, auth);
           case _AccountAction.signOut:
@@ -251,12 +257,14 @@ class _HomeAccountButton extends StatelessWidget {
       },
       itemBuilder: (context) => [
         PopupMenuItem(enabled: false, child: Text('$roleLabel · Simulated')),
-        if (role != MockRole.moderator)
+        if (role != MockRole.contributor)
           PopupMenuItem(
             value: _AccountAction.workspace,
             child: Text(
-              role == MockRole.administrator
+              role == MockRole.admin
                   ? 'Admin workspace'
+                  : role == MockRole.contributor
+                  ? 'Contributor dashboard'
                   : 'Student profile',
             ),
           ),

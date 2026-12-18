@@ -17,7 +17,7 @@ Future<void> _openHome(WidgetTester tester, Size size) async {
 void main() {
   testWidgets('Homepage shows only the college browser', (tester) async {
     await _openHome(tester, const Size(1366, 800));
-    expect(find.text('Pick your college.'), findsOneWidget);
+    expect(find.text('Find your subjects.'), findsOneWidget);
     expect(find.text('Explore subjects'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     expect(find.widgetWithText(ActionChip, 'DBMS'), findsNothing);

@@ -9,6 +9,7 @@ import 'package:codess_study_hub/data/repositories/ai_repository.dart';
 import 'package:codess_study_hub/data/repositories/contribution_repository.dart';
 import 'package:codess_study_hub/features/admin/admin_workspace.dart';
 import 'package:codess_study_hub/features/saved/saved_session.dart';
+import 'package:codess_study_hub/features/saved/mock_auth.dart';
 import 'package:codess_study_hub/shared/widgets/student_page.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -22,7 +23,7 @@ Future<GoRouter> _launch(
   bool signedIn = false,
   Size size = const Size(1100, 850),
 }) async {
-  SharedPreferences.setMockInitialValues({'mock-study-session': signedIn});
+  SharedPreferences.setMockInitialValues({});
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
   final dispatcher = tester.binding.platformDispatcher;
@@ -32,12 +33,16 @@ Future<GoRouter> _launch(
   addTearDown(dispatcher.clearAccessibilityFeaturesTestValue);
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
-  final router = createRouter()..go(path);
+  final auth = MockAuth(SharedPreferences.getInstance());
+  final router = createRouter(auth: auth)..go(path);
   await tester.pumpWidget(
     SavedSession(
+      auth: auth,
       child: MaterialApp.router(routerConfig: router, theme: appTheme),
     ),
   );
+  await auth.restore();
+  if (signedIn) await auth.signInAsUser();
   await tester.pumpAndSettle();
   addTearDown(router.dispose);
   return router;
@@ -100,10 +105,14 @@ void main() {
     await _launch(tester, '/', size: const Size(320, 740));
     final session = tester.state<SavedSessionState>(find.byType(SavedSession));
     await _tap(tester, find.text('Sign in'));
-    expect(find.text('Continue as demo student'), findsOneWidget);
-    await _tap(tester, find.text('Administrator'));
-    await _tap(tester, find.text('Continue as demo administrator'));
-    expect(session.auth.role, MockRole.administrator);
+    expect(find.text('Continue as user'), findsOneWidget);
+    await _tap(tester, find.text('Admin'));
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Password'),
+      'admin123',
+    );
+    await _tap(tester, find.text('Continue as admin'));
+    expect(session.auth.role, MockRole.admin);
     expect(find.byType(AdminWorkspace), findsOneWidget);
     await _tap(tester, find.byTooltip('Sign out administrator').first);
     expect(session.auth.role, isNull);
@@ -115,12 +124,12 @@ void main() {
   ) async {
     final router = await _launch(tester, '/contributions');
     expect(find.text('Submit for review'), findsNothing);
-    expect(find.text('Sign in or sign up'), findsOneWidget);
+    expect(find.text('Choose account and continue'), findsOneWidget);
     router.go('/profile');
     await tester.pumpAndSettle();
     expect(find.text('Edit profile'), findsNothing);
-    await _tap(tester, find.text('Sign in or sign up'));
-    await _tap(tester, find.text('Continue as demo student'));
+    await _tap(tester, find.text('Choose account and continue'));
+    await _tap(tester, find.text('Continue as user'));
     expect(find.text('Edit profile'), findsOneWidget);
     router.go('/contributions');
     await tester.pumpAndSettle();
@@ -186,12 +195,16 @@ void main() {
 
     router.go('/');
     await tester.pumpAndSettle();
-    final account = find.byTooltip('Account menu: Demo student');
+    final account = find.byTooltip('Account menu: Demo user');
     await _tap(tester, account);
     await _tap(tester, find.text('Switch demo role'));
-    await _tap(tester, find.text('Administrator'));
-    await _tap(tester, find.text('Continue as demo administrator'));
-    expect(session.auth.role, MockRole.administrator);
+    await _tap(tester, find.text('Admin'));
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Password'),
+      'admin123',
+    );
+    await _tap(tester, find.text('Continue as admin'));
+    expect(session.auth.role, MockRole.admin);
     expect(session.contributions.pdfBytesForContribution(id), same(pdf));
     expect(
       (await session.admin.listContributions()).single.contribution.status,
@@ -209,8 +222,8 @@ void main() {
     await _tap(tester, find.text('Sign out'));
     expect(session.auth.role, isNull);
     await _tap(tester, find.text('Sign in'));
-    await _tap(tester, find.text('Continue as demo student'));
-    expect(session.auth.role, MockRole.student);
+    await _tap(tester, find.text('Continue as user'));
+    expect(session.auth.role, MockRole.user);
     expect(tester.takeException(), isNull);
   });
 
@@ -231,8 +244,8 @@ void main() {
     expect(find.text('NSUT'), findsOneWidget);
     await _tap(tester, find.text('Log out'));
     expect(find.text('Asha Sharma'), findsNothing);
-    await _tap(tester, find.text('Sign in or sign up'));
-    await _tap(tester, find.text('Continue as demo student'));
+    await _tap(tester, find.text('Choose account and continue'));
+    await _tap(tester, find.text('Continue as user'));
     expect(find.text('Asha Sharma'), findsOneWidget);
     expect(find.text('NSUT'), findsOneWidget);
   });

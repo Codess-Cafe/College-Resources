@@ -14,9 +14,10 @@ import 'academic_context.dart';
 import 'mock_auth.dart';
 
 class SavedSession extends StatefulWidget {
-  const SavedSession({super.key, required this.child});
+  const SavedSession({super.key, required this.child, this.auth});
 
   final Widget child;
+  final MockAuth? auth;
 
   static SavedSessionState of(BuildContext context) => maybeOf(context)!;
 
@@ -29,7 +30,7 @@ class SavedSession extends StatefulWidget {
 
 class SavedSessionState extends State<SavedSession> {
   late final _preferences = SharedPreferences.getInstance();
-  late final auth = MockAuth(_preferences);
+  late final auth = widget.auth ?? MockAuth(_preferences);
   late final academicContext = AcademicContext(_preferences);
   late final ContributionRepository contributions = MockContributionRepository(
     _preferences,
