@@ -11,6 +11,8 @@ import 'package:codess_study_hub/features/saved/saved_session.dart';
 import 'package:codess_study_hub/features/saved/mock_auth.dart';
 import 'package:codess_study_hub/features/subjects/widgets/contextual_assistant.dart';
 import 'package:codess_study_hub/shared/widgets/resources/resource_tile.dart';
+import 'package:codess_study_hub/shared/widgets/resources/resource_grid.dart';
+import 'package:codess_study_hub/shared/widgets/study_states.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -420,11 +422,14 @@ void main() {
       expect(find.text('Choose account and continue'), findsOneWidget);
       await _tap(tester, find.text('Choose account and continue'));
       await _tap(tester, find.text('Continue as user'));
-      expect(find.text('No saved resources yet'), findsOneWidget);
+      expect(find.text('No saved resources yet.'), findsOneWidget);
+      expect(find.text('Your saved resources'), findsNothing);
       router.go(readerPath(_first));
       await tester.pumpAndSettle();
       await _tap(tester, _star(_second));
       await _tap(tester, find.byTooltip('Saved Resources'));
+      expect(find.text('Your saved resources'), findsOneWidget);
+      expect(find.byType(ResourceGrid), findsOneWidget);
       expect(find.byType(ResourceTile), findsOneWidget);
       expect(
         find.textContaining('Database Management Systems · DTU'),
@@ -440,7 +445,8 @@ void main() {
       await _tap(tester, find.text('Continue as user'));
       expect(find.byType(ResourceTile), findsOneWidget);
       await _tap(tester, _star(_second));
-      expect(find.text('No saved resources yet'), findsOneWidget);
+      expect(find.text('No saved resources yet.'), findsOneWidget);
+      expect(find.text('Your saved resources'), findsNothing);
     },
   );
 
@@ -476,6 +482,45 @@ void main() {
     });
   }
 
+  testWidgets(
+    'missing local bytes keep reader context and sibling navigation',
+    (tester) async {
+      final router = await _launch(tester, '/saved');
+      await const ResourceRepository().addApprovedContribution(
+        const AcademicResource(
+          id: 'local',
+          subjectOfferingId: _offering,
+          title: 'Local notes',
+          type: AcademicResourceType.notes,
+          documentReference: 'contribution:local',
+          approvalStatus: ResourceApprovalStatus.approved,
+        ),
+      );
+      router.go(readerPath('local'));
+      await tester.pumpAndSettle();
+      expect(_title(tester), 'Local notes');
+      expect(find.widgetWithText(TextButton, 'DBMS'), findsOneWidget);
+      expect(_row('local'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(PdfViewport),
+          matching: find.byType(StudyEmptyState),
+        ),
+        findsOneWidget,
+      );
+      await _tap(
+        tester,
+        find.descendant(
+          of: _row(_second),
+          matching: find.text('Normalization and SQL Queries'),
+        ),
+      );
+      expect(_title(tester), 'Normalization and SQL Queries');
+      expect(find.text('1 / 2'), findsOneWidget);
+      expect(find.byType(StudyEmptyState), findsNothing);
+    },
+  );
+
   testWidgets('missing resource and rendering failure provide recovery', (
     tester,
   ) async {
@@ -485,10 +530,11 @@ void main() {
       '/reader/missing',
       pdfSource: (asset) => fail ? _FailingPdf() : _sample(asset),
     );
-    expect(find.text('PDF resource unavailable'), findsOneWidget);
+    expect(find.text('404'), findsOneWidget);
     router.go(readerPath(_first));
     await tester.pumpAndSettle();
     expect(find.text('This PDF could not be loaded.'), findsOneWidget);
+    expect(find.byType(StudyErrorState), findsOneWidget);
     fail = false;
     await _tap(tester, find.text('Try again'));
     expect(find.text('1 / 2'), findsOneWidget);

@@ -6,6 +6,7 @@ import '../../core/theme/app_typography.dart';
 import '../../data/repositories/academic_repository.dart';
 import '../../data/repositories/resource_repository.dart';
 import '../../shared/widgets/resources/resource_grid.dart';
+import '../../shared/widgets/study_states.dart';
 import '../reader/reader_path.dart';
 import 'mock_auth.dart';
 import 'saved_session.dart';
@@ -21,6 +22,19 @@ class SavedResourcesPage extends StatelessWidget {
         .map(repository.approvedById)
         .nonNulls
         .toList();
+    if (!session.loading &&
+        !session.unavailable &&
+        session.auth.userId != null &&
+        resources.isEmpty) {
+      return StudyEmptyState(
+        eyebrow: 'YOUR COLLECTION',
+        heading: 'No saved resources',
+        emphasis: 'yet.',
+        description: "Liked a resource? Star it and it'll show up here.",
+        actionLabel: 'Browse subjects',
+        onAction: () => context.go('/'),
+      );
+    }
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 44),
       child: Center(
@@ -46,9 +60,19 @@ class SavedResourcesPage extends StatelessWidget {
               ),
               const SizedBox(height: 26),
               if (session.loading)
-                const Center(child: CircularProgressIndicator())
+                const StudyLoading(
+                  compact: true,
+                  message: 'Loading your saved resources.',
+                )
               else if (session.unavailable)
-                const Text('Saved resources are unavailable on this device.')
+                const StudyErrorState(
+                  inline: true,
+                  eyebrow: 'SAVED RESOURCES',
+                  heading: 'Saved resources',
+                  emphasis: 'unavailable.',
+                  description:
+                      "We couldn't access your saved PDFs on this device.",
+                )
               else if (session.auth.userId == null)
                 _SavedMessage(
                   title: 'Sign in to see your saved PDFs',
@@ -56,15 +80,6 @@ class SavedResourcesPage extends StatelessWidget {
                   action: FilledButton(
                     onPressed: () => showMockLogin(context, session.auth),
                     child: const Text('Sign in or sign up'),
-                  ),
-                )
-              else if (resources.isEmpty)
-                _SavedMessage(
-                  title: 'No saved resources yet',
-                  detail: 'Star a PDF to find it here later.',
-                  action: TextButton(
-                    onPressed: () => context.go('/'),
-                    child: const Text('Browse subjects'),
                   ),
                 )
               else

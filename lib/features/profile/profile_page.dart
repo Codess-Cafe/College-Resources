@@ -6,6 +6,7 @@ import '../../data/models/contribution.dart';
 import '../../data/repositories/academic_repository.dart';
 import '../../data/repositories/profile_repository.dart';
 import '../../shared/widgets/student_page.dart';
+import '../../shared/widgets/study_states.dart';
 import '../saved/saved_session.dart';
 
 class ProfilePage extends StatelessWidget {
@@ -83,19 +84,19 @@ class _DashboardState extends State<_Dashboard> {
   Widget build(BuildContext context) => FutureBuilder(
     future: _data,
     builder: (context, snapshot) {
-      if (snapshot.hasError) {
-        return StudentSurface(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Could not load your profile.'),
-              TextButton(onPressed: _reload, child: const Text('Retry')),
-            ],
-          ),
+      if (snapshot.connectionState == ConnectionState.done &&
+          snapshot.hasError) {
+        return StudyErrorState(
+          inline: true,
+          description: "We couldn't load your profile or contributions. Give it another try.",
+          onRetry: _reload,
         );
       }
       if (!snapshot.hasData) {
-        return const Center(child: CircularProgressIndicator());
+        return const StudyLoading(
+          compact: true,
+          message: 'Loading your profile and contributions.',
+        );
       }
       final (profile, entries) = snapshot.data!;
       int count(ContributionStatus status) =>
@@ -187,16 +188,24 @@ class _DashboardState extends State<_Dashboard> {
           ),
           const SizedBox(height: 10),
           if (entries.isEmpty)
-            const Text(
-              'Your submissions and moderator feedback will appear here.',
+            StudyEmptyState(
+              inline: true,
+              eyebrow: 'CONTRIBUTION HISTORY',
+              heading: 'No contributions',
+              emphasis: 'yet.',
+              description:
+                  'Your submissions and moderator feedback will appear here.',
+              actionLabel: 'Contribute a resource',
+              onAction: () => context.go('/contributions'),
             )
-          else
+          else ...[
             for (final entry in entries) _ContributionRow(entry),
-          const SizedBox(height: 14),
-          FilledButton(
-            onPressed: () => context.go('/contributions'),
-            child: const Text('Contribute a resource'),
-          ),
+            const SizedBox(height: 14),
+            FilledButton(
+              onPressed: () => context.go('/contributions'),
+              child: const Text('Contribute a resource'),
+            ),
+          ],
         ],
       );
     },
