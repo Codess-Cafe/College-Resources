@@ -1,8 +1,13 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/models/mock_role.dart';
+import 'contributor_google_button.dart';
 
 class AuthException implements Exception {
   const AuthException(this.message);
@@ -30,8 +35,13 @@ abstract interface class AuthenticationAdapter {
     required String identifier,
     required String password,
   });
+  Future<AuthenticatedIdentity> authenticateGoogle({
+    required String idToken,
+    required String accountIntent,
+  });
   Future<void> logout();
   Future<AuthenticatedIdentity?> refresh();
+  Future<void> dispose();
 }
 
 class DevelopmentOnlyAuthenticationAdapter implements AuthenticationAdapter {
@@ -52,6 +62,11 @@ class DevelopmentOnlyAuthenticationAdapter implements AuthenticationAdapter {
     required String identifier,
     required String password,
   }) async {
+    if (!kDebugMode) {
+      throw const AuthException(
+        'Development authentication is disabled in release builds.',
+      );
+    }
     final fixture = _credentials[identifier.trim().toLowerCase()];
     if (fixture == null || fixture.$1 != password) {
       throw const AuthException('Invalid username or password.');
@@ -65,33 +80,54 @@ class DevelopmentOnlyAuthenticationAdapter implements AuthenticationAdapter {
   }
 
   @override
+  Future<AuthenticatedIdentity> authenticateGoogle({
+    required String idToken,
+    required String accountIntent,
+  }) async {
+    throw const AuthException('Google authentication is not configured.');
+  }
+
+  @override
   Future<void> logout() async {}
 
   @override
   Future<AuthenticatedIdentity?> refresh() async => null;
+
+  @override
+  Future<void> dispose() async {}
 }
 
 class MockAuth extends ChangeNotifier {
   MockAuth(
     this._preferences, {
-    AuthenticationAdapter authentication =
-        const DevelopmentOnlyAuthenticationAdapter(),
-  }) : _authentication = authentication;
+    AuthenticationAdapter? authentication,
+    AuthenticationAdapter? developmentAuthentication,
+  }) : _authentication =
+           authentication ?? const DevelopmentOnlyAuthenticationAdapter(),
+       _developmentAuthentication =
+           developmentAuthentication ??
+           (authentication == null
+               ? const DevelopmentOnlyAuthenticationAdapter()
+               : null);
 
   static const _demoUser = 'codess-demo-student';
   final Future<SharedPreferences> _preferences;
   final AuthenticationAdapter _authentication;
+  final AuthenticationAdapter? _developmentAuthentication;
   String? _userId;
   MockRole? _role;
   Set<String> _assignedInstitutes = const <String>{};
   DateTime? _expiresAt;
   bool _initialized = false;
   AuthenticatedIdentity? _identity;
+  Timer? _refreshTimer;
+  String? _authError;
 
   String? get userId => _role == MockRole.user ? _userId : null;
   String? get principalId => _userId;
   MockRole? get role => _role;
   bool get initialized => _initialized;
+  String? get authError => _authError;
   bool get isAuthenticated => _identity != null || _role == MockRole.user;
   Set<String> get assignedInstitutes =>
       Set<String>.unmodifiable(_assignedInstitutes);
@@ -100,6 +136,16 @@ class MockAuth extends ChangeNotifier {
 
   Future<void> restore() async {
     await _preferences;
+    try {
+      final restored = await _authentication.refresh();
+      if (restored != null && DateTime.now().isBefore(restored.expiresAt)) {
+        _applyIdentity(restored);
+      }
+    } catch (error) {
+      _authError = error is AuthException
+          ? error.message
+          : 'Unable to restore the authentication session.';
+    }
     _initialized = true;
     if (hasListeners) notifyListeners();
   }
@@ -109,6 +155,8 @@ class MockAuth extends ChangeNotifier {
   Future<void> signInAsUser() async => _setUserRole();
 
   Future<void> _setUserRole() async {
+    if (_identity != null) await signOut();
+    _refreshTimer?.cancel();
     _identity = null;
     _role = MockRole.user;
     _userId = _demoUser;
@@ -119,11 +167,19 @@ class MockAuth extends ChangeNotifier {
   }
 
   Future<void> signInAsAdministrator([String password = 'admin123']) async {
-    await signInWithPassword(
+    final authentication = _developmentAuthentication;
+    if (authentication == null) {
+      throw const AuthException('Administrator sign-in is not enabled here.');
+    }
+    final identity = await authentication.authenticate(
       identifier: 'admin',
       password: password,
-      role: MockRole.admin,
     );
+    if (identity.role != MockRole.admin ||
+        !DateTime.now().isBefore(identity.expiresAt)) {
+      throw const AuthException('This account does not have admin access.');
+    }
+    _applyIdentity(identity);
   }
 
   Future<void> signInAsContributor({
@@ -158,6 +214,62 @@ class MockAuth extends ChangeNotifier {
     _assignedInstitutes = Set<String>.of(identity.assignedInstitutes);
     _expiresAt = identity.expiresAt;
     _initialized = true;
+    _authError = null;
+    notifyListeners();
+  }
+
+  Future<void> signInWithGoogleIdToken(String idToken) async {
+    final identity = await _authentication.authenticateGoogle(
+      idToken: idToken,
+      accountIntent: 'contributor',
+    );
+    if (identity.role != MockRole.contributor) {
+      throw const AuthException('This Google account is not a contributor.');
+    }
+    if (!DateTime.now().isBefore(identity.expiresAt)) {
+      throw const AuthException('The session has expired.');
+    }
+    _applyIdentity(identity);
+  }
+
+  Future<void> signInWithGoogleAccount(GoogleSignInAccount account) async {
+    if (_authentication is! GoogleIdTokenAuthenticationAdapter) {
+      throw const AuthException('Google authentication is not configured.');
+    }
+    final idToken = await _authentication.authenticateGoogleAccount(account);
+    await signInWithGoogleIdToken(idToken);
+  }
+
+  Future<String> requestGoogleIdToken() async {
+    if (_authentication is! GoogleIdTokenAuthenticationAdapter) {
+      throw const AuthException('Google authentication is not configured.');
+    }
+    return _authentication.requestGoogleIdToken();
+  }
+
+  Future<void> initializeGoogleSignIn() async {
+    if (_authentication is! GoogleIdTokenAuthenticationAdapter) {
+      throw const AuthException('Google authentication is not configured.');
+    }
+    await _authentication.initializeGoogleSignIn();
+  }
+
+  void _applyIdentity(AuthenticatedIdentity identity) {
+    _refreshTimer?.cancel();
+    _identity = identity;
+    _role = identity.role;
+    _userId = identity.id;
+    _assignedInstitutes = Set<String>.of(identity.assignedInstitutes);
+    _expiresAt = identity.expiresAt;
+    _initialized = true;
+    _authError = null;
+    final remaining = identity.expiresAt.difference(DateTime.now());
+    if (remaining > const Duration(seconds: 30)) {
+      _refreshTimer = Timer(
+        remaining - const Duration(seconds: 30),
+        refreshSession,
+      );
+    }
     notifyListeners();
   }
 
@@ -175,30 +287,53 @@ class MockAuth extends ChangeNotifier {
       await signOut();
       return;
     }
-    final refreshed = await _authentication.refresh();
-    if (refreshed == null) return;
-    if (!DateTime.now().isBefore(refreshed.expiresAt)) {
+    try {
+      final refreshed = await _authentication.refresh();
+      if (refreshed == null || !DateTime.now().isBefore(refreshed.expiresAt)) {
+        await signOut();
+        return;
+      }
+      _applyIdentity(refreshed);
+    } catch (error) {
+      _authError = error is AuthException
+          ? error.message
+          : 'Unable to refresh the authentication session.';
       await signOut();
-      return;
     }
-    _identity = refreshed;
-    _role = refreshed.role;
-    _userId = refreshed.id;
-    _assignedInstitutes = Set<String>.of(refreshed.assignedInstitutes);
-    _expiresAt = refreshed.expiresAt;
-    notifyListeners();
   }
 
   Future<void> signOut() async {
-    await _authentication.logout();
-    _identity = null;
-    _userId = null;
-    _role = null;
-    _assignedInstitutes = const <String>{};
-    _expiresAt = null;
-    _initialized = true;
-    notifyListeners();
+    _refreshTimer?.cancel();
+    try {
+      await _authentication.logout();
+    } finally {
+      _identity = null;
+      _userId = null;
+      _role = null;
+      _assignedInstitutes = const <String>{};
+      _expiresAt = null;
+      _initialized = true;
+      notifyListeners();
+    }
   }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    unawaited(_authentication.dispose());
+    if (_developmentAuthentication != null &&
+        !identical(_developmentAuthentication, _authentication)) {
+      unawaited(_developmentAuthentication.dispose());
+    }
+    super.dispose();
+  }
+}
+
+abstract interface class GoogleIdTokenAuthenticationAdapter
+    implements AuthenticationAdapter {
+  Future<void> initializeGoogleSignIn();
+  Future<String> requestGoogleIdToken();
+  Future<String> authenticateGoogleAccount(GoogleSignInAccount account);
 }
 
 /// Returns true when the caller resumes a student-facing action.
@@ -237,6 +372,7 @@ class _LoginDialogState extends State<_LoginDialog> {
   }
 
   Future<void> _continue() async {
+    if (_role == MockRole.contributor) return;
     setState(() {
       _working = true;
       _errorText = '';
@@ -246,10 +382,7 @@ class _LoginDialogState extends State<_LoginDialog> {
         case MockRole.admin:
           await widget.auth.signInAsAdministrator(_password.text);
         case MockRole.contributor:
-          await widget.auth.signInAsContributor(
-            identifier: _identifier.text,
-            password: _password.text,
-          );
+          return;
         case MockRole.user:
           await widget.auth.signInAsUser();
       }
@@ -275,7 +408,9 @@ class _LoginDialogState extends State<_LoginDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Development authentication is simulated on this device.'),
+          const Text(
+            'Students can browse without an account. Contributor access uses Google sign-in.',
+          ),
           const SizedBox(height: 16),
           Wrap(
             spacing: 8,
@@ -308,19 +443,43 @@ class _LoginDialogState extends State<_LoginDialog> {
           ),
           if (_role != MockRole.user) ...[
             const SizedBox(height: 12),
-            TextField(
-              controller: _identifier,
-              enabled: !_working,
-              decoration: const InputDecoration(labelText: 'Username'),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _password,
-              enabled: !_working,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Password'),
-              onSubmitted: (_) => _continue(),
-            ),
+            if (_role == MockRole.contributor)
+              ContributorGoogleButton(
+                auth: widget.auth,
+                enabled: !_working,
+                onStarted: () => setState(() {
+                  _working = true;
+                  _errorText = '';
+                }),
+                onCompleted: () {
+                  if (mounted) Navigator.of(context).pop(MockRole.contributor);
+                },
+                onFailed: (error) {
+                  if (mounted) {
+                    setState(() {
+                      _working = false;
+                      _errorText = error is AuthException
+                          ? error.message
+                          : 'Google sign-in failed. Try again.';
+                    });
+                  }
+                },
+              )
+            else ...[
+              TextField(
+                controller: _identifier,
+                enabled: !_working,
+                decoration: const InputDecoration(labelText: 'Username'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _password,
+                enabled: !_working,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'Password'),
+                onSubmitted: (_) => _continue(),
+              ),
+            ],
           ],
           if (_errorText.isNotEmpty) ...[
             const SizedBox(height: 12),
@@ -333,14 +492,15 @@ class _LoginDialogState extends State<_LoginDialog> {
           onPressed: _working ? null : () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        FilledButton(
-          onPressed: _working ? null : _continue,
-          child: Text(switch (_role) {
-            MockRole.user => 'Continue as user',
-            MockRole.contributor => 'Continue as contributor',
-            MockRole.admin => 'Continue as admin',
-          }),
-        ),
+        if (_role != MockRole.contributor)
+          FilledButton(
+            onPressed: _working ? null : _continue,
+            child: Text(switch (_role) {
+              MockRole.user => 'Continue as user',
+              MockRole.contributor => 'Continue as contributor',
+              MockRole.admin => 'Continue as admin',
+            }),
+          ),
       ],
     ),
   );
@@ -373,7 +533,7 @@ class AuthLoginScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 12),
                     const Text(
-                      'Development-only role authentication. Production must use a backend-issued secure session.',
+                      'Students can browse without an account. Contributor access uses Google sign-in.',
                     ),
                     const SizedBox(height: 20),
                     SizedBox(
@@ -386,16 +546,11 @@ class AuthLoginScreen extends StatelessWidget {
                             builder: (_) => _LoginDialog(auth: auth),
                           );
                           if (!context.mounted || role == null) return;
-                          final target = destination;
-                          context.go(
-                            target != null && target.isNotEmpty
-                                ? target
-                                : switch (role) {
-                                    MockRole.admin => '/admin',
-                                    MockRole.contributor => '/contributor',
-                                    MockRole.user => '/',
-                                  },
-                          );
+                          final returnDestination = destination;
+                          final loginLocation = returnDestination == null
+                              ? '/login'
+                              : '/login?from=${Uri.encodeComponent(returnDestination)}';
+                          context.go(loginLocation);
                         },
                         child: const Text('Choose account and continue'),
                       ),

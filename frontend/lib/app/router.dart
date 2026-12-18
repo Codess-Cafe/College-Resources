@@ -23,169 +23,196 @@ import '../features/saved/saved_session.dart';
 import '../features/saved/mock_auth.dart';
 import '../data/models/mock_role.dart';
 
-GoRouter createRouter({
-  PdfSource pdfSource = bundledPdf,
-  MockAuth? auth,
-}) => GoRouter(
-  refreshListenable: auth,
-  redirect: auth == null
-      ? null
-      : (context, state) {
-          if (!auth.initialized) return null;
-          if (auth.isExpired) {
-            auth.signOut();
+GoRouter createRouter({PdfSource pdfSource = bundledPdf, MockAuth? auth}) {
+  const protectedRoutes = {
+    '/admin',
+    '/contributor',
+    '/profile',
+    '/contributions',
+    '/saved',
+  };
+  return GoRouter(
+    refreshListenable: auth,
+    redirect: auth == null
+        ? null
+        : (context, state) {
             final location = state.matchedLocation;
-            if (location == '/login') return null;
-            return '/login?from=${Uri.encodeComponent(location)}';
-          }
-
-          final role = auth.role;
-          final location = state.matchedLocation;
-          final loginRoute = location == '/login';
-
-          if (role == null) {
-            if (location == '/admin' ||
-                location == '/contributor' ||
-                location == '/profile' ||
-                location == '/contributions' ||
-                location == '/saved') {
+            if (!auth.initialized) {
+              if (protectedRoutes.contains(location)) {
+                return '/login?from=${Uri.encodeComponent(state.uri.toString())}';
+              }
+              return null;
+            }
+            if (auth.isExpired) {
+              auth.signOut();
+              if (location == '/login') return null;
               return '/login?from=${Uri.encodeComponent(state.uri.toString())}';
             }
+
+            final role = auth.role;
+            final loginRoute = location == '/login';
+
+            if (role == null) {
+              if (protectedRoutes.contains(location)) {
+                return '/login?from=${Uri.encodeComponent(state.uri.toString())}';
+              }
+              return null;
+            }
+
+            if (loginRoute) {
+              final destination = state.uri.queryParameters['from'];
+              final destinationUri =
+                  destination != null &&
+                      destination.startsWith('/') &&
+                      !destination.startsWith('//') &&
+                      !destination.contains(r'\')
+                  ? Uri.tryParse(destination)
+                  : null;
+              final destinationPath = destinationUri?.path;
+              final canResumeDestination = switch (role) {
+                MockRole.admin => destinationPath == '/admin',
+                MockRole.contributor => destinationPath == '/contributor',
+                MockRole.user =>
+                  destinationPath != null &&
+                      destinationPath != '/admin' &&
+                      destinationPath != '/contributor' &&
+                      destinationPath != '/login',
+              };
+              if (canResumeDestination && destinationUri != null) {
+                return destinationUri.toString();
+              }
+              return switch (role) {
+                MockRole.admin => '/admin',
+                MockRole.contributor => '/contributor',
+                MockRole.user => '/',
+              };
+            }
+
+            if (location == '/admin' && role != MockRole.admin) {
+              return role == MockRole.contributor ? '/contributor' : '/';
+            }
+            if (location == '/contributor' && role != MockRole.contributor) {
+              return role == MockRole.admin ? '/admin' : '/';
+            }
+            if ((location == '/profile' ||
+                    location == '/contributions' ||
+                    location == '/saved') &&
+                role != MockRole.user) {
+              return role == MockRole.admin ? '/admin' : '/contributor';
+            }
             return null;
-          }
-
-          if (loginRoute) {
-            return switch (role) {
-              MockRole.admin => '/admin',
-              MockRole.contributor => '/contributor',
-              MockRole.user => '/',
-            };
-          }
-
-          if (location == '/admin' && role != MockRole.admin) {
-            return role == MockRole.contributor ? '/contributor' : '/';
-          }
-          if (location == '/contributor' && role != MockRole.contributor) {
-            return role == MockRole.admin ? '/admin' : '/';
-          }
-          if ((location == '/profile' ||
-                  location == '/contributions' ||
-                  location == '/saved') &&
-              role != MockRole.user) {
-            return role == MockRole.admin ? '/admin' : '/contributor';
-          }
-          return null;
-        },
-  errorBuilder: (_, _) => const NotFoundPage(),
-  routes: [
-    GoRoute(
-      path: '/login',
-      builder: (context, state) => AuthLoginScreen(
-        auth: auth ?? SavedSession.of(context).auth,
-        destination: state.uri.queryParameters['from'],
-      ),
-    ),
-    GoRoute(
-      path: '/admin',
-      builder: (context, state) => const AdminWorkspace(),
-    ),
-    GoRoute(
-      path: '/contributor',
-      builder: (context, state) => const _ContributorWorkspace(),
-    ),
-    ShellRoute(
-      builder: (context, state, child) => AppShell(
-        path: state.uri.path,
-        fullscreen:
-            state.uri.path.startsWith('/reader/') &&
-            state.uri.queryParameters['fullscreen'] == '1',
-        child: child,
-      ),
-      routes: [
-        GoRoute(path: '/', builder: (context, state) => const HomeScreen()),
-        GoRoute(
-          path: '/search',
-          builder: (context, state) =>
-              SearchScreen(filters: state.uri.queryParameters),
+          },
+    errorBuilder: (_, _) => const NotFoundPage(),
+    routes: [
+      GoRoute(
+        path: '/login',
+        builder: (context, state) => AuthLoginScreen(
+          auth: auth ?? SavedSession.of(context).auth,
+          destination: state.uri.queryParameters['from'],
         ),
-        GoRoute(
-          path: '/subjects/:offeringId',
-          builder: (context, state) {
-            final id = state.pathParameters['offeringId'];
-            final offering = const AcademicRepository().offeringById(id);
-            final tab =
-                ResourceTab.values
-                    .where(
-                      (tab) => tab.name == state.uri.queryParameters['tab'],
-                    )
-                    .firstOrNull ??
-                ResourceTab.syllabus;
-            return offering == null
-                ? const NotFoundPage()
-                : _RememberOffering(
-                    offering: offering,
-                    child: SubjectWorkspace(
-                      key: ValueKey((id, tab)),
+      ),
+      GoRoute(
+        path: '/admin',
+        builder: (context, state) => const AdminWorkspace(),
+      ),
+      GoRoute(
+        path: '/contributor',
+        builder: (context, state) => const _ContributorWorkspace(),
+      ),
+      ShellRoute(
+        builder: (context, state, child) => AppShell(
+          path: state.uri.path,
+          fullscreen:
+              state.uri.path.startsWith('/reader/') &&
+              state.uri.queryParameters['fullscreen'] == '1',
+          child: child,
+        ),
+        routes: [
+          GoRoute(path: '/', builder: (context, state) => const HomeScreen()),
+          GoRoute(
+            path: '/search',
+            builder: (context, state) =>
+                SearchScreen(filters: state.uri.queryParameters),
+          ),
+          GoRoute(
+            path: '/subjects/:offeringId',
+            builder: (context, state) {
+              final id = state.pathParameters['offeringId'];
+              final offering = const AcademicRepository().offeringById(id);
+              final tab =
+                  ResourceTab.values
+                      .where(
+                        (tab) => tab.name == state.uri.queryParameters['tab'],
+                      )
+                      .firstOrNull ??
+                  ResourceTab.syllabus;
+              return offering == null
+                  ? const NotFoundPage()
+                  : _RememberOffering(
                       offering: offering,
-                      initialTab: tab,
-                    ),
-                  );
-          },
-        ),
-        GoRoute(
-          path: '/saved',
-          builder: (context, state) => const SavedResourcesPage(),
-        ),
-        GoRoute(
-          path: '/contributions',
-          builder: (_, _) => const ContributionPage(),
-        ),
-        GoRoute(path: '/profile', builder: (_, _) => const ProfilePage()),
-        GoRoute(
-          path: '/ai-assistant',
-          builder: (_, _) => const AIAssistantPage(),
-        ),
-        GoRoute(
-          path: '/reader/:resourceId',
-          builder: (context, state) {
-            // Restore local publications and visibility before resolving a direct link.
-            final session = SavedSession.maybeOf(context);
-            if (session?.loading == true) {
-              return const StudyLoading(message: 'Looking for this PDF.');
-            }
-            final resource = const ResourceRepository().approvedById(
-              state.pathParameters['resourceId']!,
-            );
-            if (resource == null) return const NotFoundPage();
-            final offering = const AcademicRepository().offeringById(
-              resource.subjectOfferingId,
-            );
-            if (offering == null) return const NotFoundPage();
-            PdfSource? source = pdfSource;
-            if (resource.documentReference.startsWith('contribution:')) {
-              final contributionId = resource.documentReference.substring(
-                'contribution:'.length,
+                      child: SubjectWorkspace(
+                        key: ValueKey((id, tab)),
+                        offering: offering,
+                        initialTab: tab,
+                      ),
+                    );
+            },
+          ),
+          GoRoute(
+            path: '/saved',
+            builder: (context, state) => const SavedResourcesPage(),
+          ),
+          GoRoute(
+            path: '/contributions',
+            builder: (_, _) => const ContributionPage(),
+          ),
+          GoRoute(path: '/profile', builder: (_, _) => const ProfilePage()),
+          GoRoute(
+            path: '/ai-assistant',
+            builder: (_, _) => const AIAssistantPage(),
+          ),
+          GoRoute(
+            path: '/reader/:resourceId',
+            builder: (context, state) {
+              // Restore local publications and visibility before resolving a direct link.
+              final session = SavedSession.maybeOf(context);
+              if (session?.loading == true) {
+                return const StudyLoading(message: 'Looking for this PDF.');
+              }
+              final resource = const ResourceRepository().approvedById(
+                state.pathParameters['resourceId']!,
               );
-              final bytes = session?.contributions.pdfBytesForContribution(
-                contributionId,
+              if (resource == null) return const NotFoundPage();
+              final offering = const AcademicRepository().offeringById(
+                resource.subjectOfferingId,
               );
-              source = bytes == null
-                  ? null
-                  : (_) =>
-                        PdfDocumentRefData(bytes, sourceName: resource.title);
-            }
-            return ReaderWorkspace(
-              resource: resource,
-              offering: offering,
-              fullscreen: state.uri.queryParameters['fullscreen'] == '1',
-              pdfSource: source,
-            );
-          },
-        ),
-      ],
-    ),
-  ],
-);
+              if (offering == null) return const NotFoundPage();
+              PdfSource? source = pdfSource;
+              if (resource.documentReference.startsWith('contribution:')) {
+                final contributionId = resource.documentReference.substring(
+                  'contribution:'.length,
+                );
+                final bytes = session?.contributions.pdfBytesForContribution(
+                  contributionId,
+                );
+                source = bytes == null
+                    ? null
+                    : (_) =>
+                          PdfDocumentRefData(bytes, sourceName: resource.title);
+              }
+              return ReaderWorkspace(
+                resource: resource,
+                offering: offering,
+                fullscreen: state.uri.queryParameters['fullscreen'] == '1',
+                pdfSource: source,
+              );
+            },
+          ),
+        ],
+      ),
+    ],
+  );
+}
 
 class _ContributorWorkspace extends StatelessWidget {
   const _ContributorWorkspace();
