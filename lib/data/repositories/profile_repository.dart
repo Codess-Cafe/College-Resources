@@ -64,7 +64,7 @@ class MockProfileRepository implements ProfileRepository {
     return Profile(
       id: user,
       email: 'student@example.invalid',
-      displayName: data['displayName'] as String? ?? 'Demo student',
+      displayName: data['displayName'] as String? ?? 'Demo user',
       avatarUrl: null,
       institutionId: data['institutionId'] as String?,
       points: points,

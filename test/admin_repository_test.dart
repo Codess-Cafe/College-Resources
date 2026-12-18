@@ -7,10 +7,32 @@ import 'package:codess_study_hub/data/repositories/contribution_repository.dart'
 import 'package:codess_study_hub/data/repositories/resource_repository.dart';
 import 'package:codess_study_hub/data/repositories/saved_resource_repository.dart';
 import 'package:codess_study_hub/features/saved/saved_session.dart';
+import 'package:codess_study_hub/features/saved/mock_auth.dart';
+import 'package:codess_study_hub/data/models/mock_role.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _ExpiredAuthenticationAdapter implements AuthenticationAdapter {
+  const _ExpiredAuthenticationAdapter();
+
+  @override
+  Future<AuthenticatedIdentity> authenticate({
+    required String identifier,
+    required String password,
+  }) async => AuthenticatedIdentity(
+    id: 'expired-user',
+    role: MockRole.admin,
+    expiresAt: DateTime.now().subtract(const Duration(seconds: 1)),
+  );
+
+  @override
+  Future<void> logout() async {}
+
+  @override
+  Future<AuthenticatedIdentity?> refresh() async => null;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -71,6 +93,57 @@ void main() {
       ),
     );
   }
+
+  test(
+    'development role authentication validates credentials and roles',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final auth = MockAuth(SharedPreferences.getInstance());
+      await auth.restore();
+
+      await expectLater(
+        auth.signInAsAdministrator('wrong-password'),
+        throwsA(isA<AuthException>()),
+      );
+      await auth.signInAsAdministrator('admin123');
+      expect(auth.role, MockRole.admin);
+      expect(auth.canAccessInstitute('Any institute'), isTrue);
+
+      await auth.signOut();
+      await auth.signInAsContributor(
+        identifier: 'contributor',
+        password: 'contributor123',
+      );
+      expect(auth.role, MockRole.contributor);
+      expect(auth.canAccessInstitute('DTU'), isTrue);
+      expect(auth.canAccessInstitute('Other institute'), isFalse);
+
+      await auth.signOut();
+      await auth.signInAsUser();
+      expect(auth.role, MockRole.user);
+    },
+  );
+
+  test(
+    'expired development sessions are detected and logout clears state',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final auth = MockAuth(
+        SharedPreferences.getInstance(),
+        authentication: const _ExpiredAuthenticationAdapter(),
+      );
+      await auth.restore();
+      await expectLater(
+        auth.signInAsAdministrator('admin123'),
+        throwsA(isA<AuthException>()),
+      );
+      expect(auth.role, isNull);
+      await auth.signInAsUser();
+      await auth.signOut();
+      expect(auth.role, isNull);
+      expect(auth.principalId, isNull);
+    },
+  );
 
   test(
     'student role is denied moderation and administrator operations',
@@ -279,27 +352,33 @@ void main() {
   testWidgets(
     'admin route requires explicit sign-in and fits a mobile viewport',
     (tester) async {
-      SharedPreferences.setMockInitialValues({
-        'mock-study-session': true,
-        'mock-study-role': 'student',
-      });
+      SharedPreferences.setMockInitialValues({});
+      final auth = MockAuth(SharedPreferences.getInstance());
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(390, 780);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
-      final router = createRouter()..go('/admin');
+      final router = createRouter(auth: auth)..go('/admin');
       addTearDown(router.dispose);
 
       await tester.pumpWidget(
         SavedSession(
+          auth: auth,
           child: MaterialApp.router(routerConfig: router, theme: appTheme),
         ),
       );
+      await auth.restore();
       await tester.pumpAndSettle();
-      expect(find.text('Administrator sign-in'), findsOneWidget);
-      expect(find.text('Continue as demo administrator'), findsOneWidget);
-
-      await tester.tap(find.text('Continue as demo administrator'));
+      expect(find.text('Sign in'), findsOneWidget);
+      await tester.tap(find.text('Choose account and continue'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Admin'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Password'),
+        'admin123',
+      );
+      await tester.tap(find.text('Continue as admin'));
       await tester.pumpAndSettle();
       expect(
         find.text('Functional mock prototype · local device state only'),

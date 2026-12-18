@@ -18,12 +18,77 @@ import '../data/repositories/academic_repository.dart';
 import '../shared/widgets/app_shell.dart';
 import '../features/admin/admin_workspace.dart';
 import '../features/saved/saved_session.dart';
+import '../features/saved/mock_auth.dart';
+import '../data/models/mock_role.dart';
 
-GoRouter createRouter({PdfSource pdfSource = bundledPdf}) => GoRouter(
+GoRouter createRouter({
+  PdfSource pdfSource = bundledPdf,
+  MockAuth? auth,
+}) => GoRouter(
+  refreshListenable: auth,
+  redirect: auth == null
+      ? null
+      : (context, state) {
+          if (!auth.initialized) return null;
+          if (auth.isExpired) {
+            auth.signOut();
+            final location = state.matchedLocation;
+            if (location == '/login') return null;
+            return '/login?from=${Uri.encodeComponent(location)}';
+          }
+
+          final role = auth.role;
+          final location = state.matchedLocation;
+          final loginRoute = location == '/login';
+
+          if (role == null) {
+            if (location == '/admin' ||
+                location == '/contributor' ||
+                location == '/profile' ||
+                location == '/contributions' ||
+                location == '/saved') {
+              return '/login?from=${Uri.encodeComponent(state.uri.toString())}';
+            }
+            return null;
+          }
+
+          if (loginRoute) {
+            return switch (role) {
+              MockRole.admin => '/admin',
+              MockRole.contributor => '/contributor',
+              MockRole.user => '/',
+            };
+          }
+
+          if (location == '/admin' && role != MockRole.admin) {
+            return role == MockRole.contributor ? '/contributor' : '/';
+          }
+          if (location == '/contributor' && role != MockRole.contributor) {
+            return role == MockRole.admin ? '/admin' : '/';
+          }
+          if ((location == '/profile' ||
+                  location == '/contributions' ||
+                  location == '/saved') &&
+              role != MockRole.user) {
+            return role == MockRole.admin ? '/admin' : '/contributor';
+          }
+          return null;
+        },
   routes: [
+    GoRoute(
+      path: '/login',
+      builder: (context, state) => AuthLoginScreen(
+        auth: auth ?? SavedSession.of(context).auth,
+        destination: state.uri.queryParameters['from'],
+      ),
+    ),
     GoRoute(
       path: '/admin',
       builder: (context, state) => const AdminWorkspace(),
+    ),
+    GoRoute(
+      path: '/contributor',
+      builder: (context, state) => const _ContributorWorkspace(),
     ),
     ShellRoute(
       builder: (context, state, child) => AppShell(
@@ -120,6 +185,60 @@ GoRouter createRouter({PdfSource pdfSource = bundledPdf}) => GoRouter(
     ),
   ],
 );
+
+class _ContributorWorkspace extends StatelessWidget {
+  const _ContributorWorkspace();
+
+  @override
+  Widget build(BuildContext context) {
+    final session = SavedSession.of(context);
+    final auth = session.auth;
+    return Scaffold(
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Contributor dashboard',
+                    style: AppTypography.display.copyWith(fontSize: 32),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () async {
+                    await auth.signOut();
+                    if (context.mounted) context.go('/');
+                  },
+                  icon: const Icon(Icons.logout_rounded),
+                  label: const Text('Sign out'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'Assigned institutes',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            if (auth.assignedInstitutes.isEmpty)
+              const Text('No institutes are assigned to this account.')
+            else
+              for (final institute in auth.assignedInstitutes)
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.account_balance_outlined),
+                    title: Text(institute),
+                    subtitle: const Text('Academic data access'),
+                  ),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 /// Remembers the college, branch and semester of the open subject, so the
 /// header search and the home page can start from it.

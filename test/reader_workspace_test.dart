@@ -8,6 +8,7 @@ import 'package:codess_study_hub/features/reader/pdf_document.dart';
 import 'package:codess_study_hub/features/reader/pdf_viewport.dart';
 import 'package:codess_study_hub/features/reader/reader_path.dart';
 import 'package:codess_study_hub/features/saved/saved_session.dart';
+import 'package:codess_study_hub/features/saved/mock_auth.dart';
 import 'package:codess_study_hub/features/subjects/widgets/contextual_assistant.dart';
 import 'package:codess_study_hub/shared/widgets/resources/resource_tile.dart';
 import 'package:flutter/gestures.dart';
@@ -132,10 +133,12 @@ Future<GoRouter> _launch(
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
-  final router = createRouter(pdfSource: pdfSource)..go(location);
+  final auth = MockAuth(SharedPreferences.getInstance());
+  final router = createRouter(pdfSource: pdfSource, auth: auth)..go(location);
   addTearDown(router.dispose);
   await tester.pumpWidget(
     SavedSession(
+      auth: auth,
       child: MaterialApp.router(
         theme: appTheme,
         routerConfig: router,
@@ -147,6 +150,7 @@ Future<GoRouter> _launch(
       ),
     ),
   );
+  await auth.restore();
   await tester.pumpAndSettle();
   return router;
 }
@@ -390,11 +394,11 @@ void main() {
       final zoom = controller.currentZoom;
       expect(zoom, greaterThan(initialZoom));
       await _tap(tester, _star(_second));
-      expect(find.text('Demo sign-in'), findsOneWidget);
+      expect(find.text('Sign in'), findsOneWidget);
       await _tap(tester, find.text('Cancel'));
       expect(tester.widget<IconButton>(_star(_second)).isSelected, false);
       await _tap(tester, _star(_second));
-      await _tap(tester, find.text('Continue as demo student'));
+      await _tap(tester, find.text('Continue as user'));
       expect(
         router.routeInformationProvider.value.uri.path,
         readerPath(_first),
@@ -413,9 +417,9 @@ void main() {
     'Saved Resources gates guests, shares star state, restores and removes PDFs',
     (tester) async {
       final router = await _launch(tester, '/saved');
-      expect(find.text('Sign in to see your saved PDFs'), findsOneWidget);
-      await _tap(tester, find.text('Sign in or sign up'));
-      await _tap(tester, find.text('Continue as demo student'));
+      expect(find.text('Choose account and continue'), findsOneWidget);
+      await _tap(tester, find.text('Choose account and continue'));
+      await _tap(tester, find.text('Continue as user'));
       expect(find.text('No saved resources yet'), findsOneWidget);
       router.go(readerPath(_first));
       await tester.pumpAndSettle();
@@ -432,6 +436,8 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
       await _launch(tester, '/saved');
+      await _tap(tester, find.text('Choose account and continue'));
+      await _tap(tester, find.text('Continue as user'));
       expect(find.byType(ResourceTile), findsOneWidget);
       await _tap(tester, _star(_second));
       expect(find.text('No saved resources yet'), findsOneWidget);
