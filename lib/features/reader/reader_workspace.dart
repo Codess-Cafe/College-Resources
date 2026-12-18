@@ -31,7 +31,8 @@ class ReaderWorkspace extends StatefulWidget {
   final AcademicResource resource;
   final SubjectOffering offering;
   final bool fullscreen;
-  final PdfSource pdfSource;
+  // A published contribution can outlive its device-local PDF bytes.
+  final PdfSource? pdfSource;
 
   @override
   State<ReaderWorkspace> createState() => _ReaderWorkspaceState();
@@ -39,7 +40,7 @@ class ReaderWorkspace extends StatefulWidget {
 
 class _ReaderWorkspaceState extends State<ReaderWorkspace> {
   late PdfViewerController _controller;
-  late PdfDocumentRef _source;
+  PdfDocumentRef? _source;
   PdfDocument? _document;
   int _viewerGeneration = 0;
   bool _resourcesOpen = true;
@@ -58,7 +59,10 @@ class _ReaderWorkspaceState extends State<ReaderWorkspace> {
   @override
   void didUpdateWidget(covariant ReaderWorkspace oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.resource.id != widget.resource.id) _reload();
+    if (oldWidget.resource.id != widget.resource.id ||
+        (oldWidget.pdfSource == null) != (widget.pdfSource == null)) {
+      _reload();
+    }
   }
 
   void _reload() {
@@ -67,7 +71,7 @@ class _ReaderWorkspaceState extends State<ReaderWorkspace> {
   }
 
   void _load() {
-    _source = widget.pdfSource(widget.resource.documentReference);
+    _source = widget.pdfSource?.call(widget.resource.documentReference);
     _controller = PdfViewerController()..addListener(_syncZoom);
     _document = null;
     _page = 1;

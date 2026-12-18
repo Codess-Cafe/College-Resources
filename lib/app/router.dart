@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import '../core/theme/app_typography.dart';
+import '../shared/widgets/not_found_page.dart';
+import '../shared/widgets/study_states.dart';
 import '../data/models/subject_offering.dart';
 import '../data/repositories/resource_repository.dart';
 import '../features/ai/ai_assistant_page.dart';
@@ -74,6 +76,7 @@ GoRouter createRouter({
           }
           return null;
         },
+  errorBuilder: (_, _) => const NotFoundPage(),
   routes: [
     GoRoute(
       path: '/login',
@@ -118,7 +121,7 @@ GoRouter createRouter({
                     .firstOrNull ??
                 ResourceTab.syllabus;
             return offering == null
-                ? const _Placeholder(title: 'Subject offering unavailable')
+                ? const NotFoundPage()
                 : _RememberOffering(
                     offering: offering,
                     child: SubjectWorkspace(
@@ -145,33 +148,31 @@ GoRouter createRouter({
         GoRoute(
           path: '/reader/:resourceId',
           builder: (context, state) {
+            // Restore local publications and visibility before resolving a direct link.
+            final session = SavedSession.maybeOf(context);
+            if (session?.loading == true) {
+              return const StudyLoading(message: 'Looking for this PDF.');
+            }
             final resource = const ResourceRepository().approvedById(
               state.pathParameters['resourceId']!,
             );
-            if (resource == null) {
-              return const _Placeholder(
-                title: 'PDF resource unavailable',
-                upcoming: false,
-              );
-            }
+            if (resource == null) return const NotFoundPage();
             final offering = const AcademicRepository().offeringById(
               resource.subjectOfferingId,
-            )!;
-            var source = pdfSource;
+            );
+            if (offering == null) return const NotFoundPage();
+            PdfSource? source = pdfSource;
             if (resource.documentReference.startsWith('contribution:')) {
               final contributionId = resource.documentReference.substring(
                 'contribution:'.length,
               );
-              final bytes = SavedSession.maybeOf(context)?.contributions
-                  .pdfBytesForContribution(contributionId);
-              if (bytes == null) {
-                return const _Placeholder(
-                  title: 'The submitted PDF is unavailable on this device',
-                  upcoming: false,
-                );
-              }
-              source = (_) =>
-                  PdfDocumentRefData(bytes, sourceName: resource.title);
+              final bytes = session?.contributions.pdfBytesForContribution(
+                contributionId,
+              );
+              source = bytes == null
+                  ? null
+                  : (_) =>
+                        PdfDocumentRefData(bytes, sourceName: resource.title);
             }
             return ReaderWorkspace(
               resource: resource,
@@ -279,28 +280,4 @@ class _RememberOfferingState extends State<_RememberOffering> {
 
   @override
   Widget build(BuildContext context) => widget.child;
-}
-
-class _Placeholder extends StatelessWidget {
-  const _Placeholder({required this.title, this.upcoming = true});
-
-  final bool upcoming;
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(title, style: AppTypography.display.copyWith(fontSize: 50)),
-        const SizedBox(height: 12),
-        if (upcoming) const Text('Coming in a future phase.'),
-        TextButton(
-          onPressed: () => context.go('/'),
-          child: const Text('Back to discovery'),
-        ),
-      ],
-    ),
-  );
 }
