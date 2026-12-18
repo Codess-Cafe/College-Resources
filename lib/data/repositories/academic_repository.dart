@@ -9,7 +9,12 @@ abstract interface class AcademicRepository {
   List<String> get institutions;
   List<String> programmes(String institution);
   List<int> semesters(String institution, String branch);
-  List<SubjectOffering> searchOfferings(String query);
+  List<SubjectOffering> searchOfferings(
+    String query, {
+    String? institution,
+    String? branch,
+    int? semester,
+  });
   List<SubjectOffering> browseOfferings(
     String institution,
     String branch,
@@ -39,11 +44,21 @@ class MockAcademicRepository implements AcademicRepository {
       subjectOfferings.where((offering) => offering.id == id).firstOrNull;
 
   @override
-  List<SubjectOffering> searchOfferings(String query) {
+  List<SubjectOffering> searchOfferings(
+    String query, {
+    String? institution,
+    String? branch,
+    int? semester,
+  }) {
     final term = query.toLowerCase().trim();
     if (term.isEmpty) return const [];
     final words = term.split(RegExp(r'\s+'));
     return subjectOfferings.where((offering) {
+      if (institution != null && offering.institution != institution) {
+        return false;
+      }
+      if (branch != null && offering.branch != branch) return false;
+      if (semester != null && offering.semester != semester) return false;
       final searchable = [
         offering.subject.title,
         offering.subject.code,

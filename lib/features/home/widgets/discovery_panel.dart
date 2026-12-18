@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
 import 'college_search_form.dart';
-import 'universal_search.dart';
 
 class DiscoveryPanel extends StatelessWidget {
   const DiscoveryPanel({super.key});
@@ -32,35 +32,19 @@ class DiscoveryPanel extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const UniversalSearch(),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 26),
-            child: LayoutBuilder(
-              builder: (context, constraints) => Row(
-                children: [
-                  const Expanded(child: Divider(color: AppColors.border)),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: constraints.maxWidth * .9,
-                    ),
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 10),
-                      child: Text(
-                        'OR BROWSE BY COLLEGE',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: AppColors.muted,
-                          fontSize: 10,
-                          letterSpacing: 1.3,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const Expanded(child: Divider(color: AppColors.border)),
-                ],
-              ),
+          Semantics(
+            header: true,
+            child: Text(
+              'Find your subjects.',
+              style: AppTypography.display.copyWith(fontSize: 42),
             ),
           ),
+          const SizedBox(height: 8),
+          const Text(
+            'Everything here is sorted by your university.',
+            style: TextStyle(color: AppColors.muted, fontSize: 13),
+          ),
+          const SizedBox(height: 28),
           const CollegeSearchForm(),
         ],
       ),

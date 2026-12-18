@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../data/models/subject_offering.dart';
 import '../../data/repositories/academic_repository.dart';
+import '../../features/saved/academic_context.dart';
+import '../../features/saved/saved_session.dart';
 import 'subject_results_dropdown.dart';
 
 class SubjectSearchField extends StatefulWidget {
@@ -25,6 +27,48 @@ class _SubjectSearchFieldState extends State<SubjectSearchField> {
   List<SubjectOffering> _matches = const [];
   int _highlighted = 0;
   bool _hovered = false;
+  AcademicContext? _context;
+  bool _everywhere = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = SavedSession.maybeOf(context)?.academicContext;
+    if (next == _context) return;
+    _context?.removeListener(_contextChanged);
+    _context = next;
+    _context?.addListener(_contextChanged);
+  }
+
+  /// Search is limited to the college, branch and semester the student is in.
+  bool get _scoped => !_everywhere && (_context?.isSet ?? false);
+
+  List<SubjectOffering> _search(String query) {
+    final scope = _scoped ? _context : null;
+    return const AcademicRepository().searchOfferings(
+      query,
+      institution: scope?.institution,
+      branch: scope?.branch,
+      semester: scope?.semester,
+    );
+  }
+
+  void _contextChanged() {
+    if (!mounted) return;
+    setState(() {
+      _everywhere = false;
+      _matches = _search(_query.text);
+      _highlighted = 0;
+    });
+  }
+
+  void _widen() {
+    setState(() {
+      _everywhere = true;
+      _matches = _search(_query.text);
+      _highlighted = 0;
+    });
+  }
 
   @override
   void initState() {
@@ -35,6 +79,7 @@ class _SubjectSearchFieldState extends State<SubjectSearchField> {
 
   @override
   void dispose() {
+    _context?.removeListener(_contextChanged);
     _query.removeListener(_updateQuery);
     _focus.dispose();
     _query.dispose();
@@ -46,7 +91,8 @@ class _SubjectSearchFieldState extends State<SubjectSearchField> {
     if (_query.text == _lastQuery) return;
     _lastQuery = _query.text;
     setState(() {
-      _matches = const AcademicRepository().searchOfferings(_lastQuery);
+      if (_lastQuery.trim().isEmpty) _everywhere = false;
+      _matches = _search(_lastQuery);
       _highlighted = 0;
     });
     if (_lastQuery.trim().isEmpty) {
@@ -188,7 +234,11 @@ class _SubjectSearchFieldState extends State<SubjectSearchField> {
         controller: _dropdown,
         tapGroup: _tapGroup,
         results: _matches,
-        emptyMessage: 'No subjects match your search.',
+        emptyMessage: _scoped
+            ? 'No subject here matches your search.'
+            : 'No subjects match your search.',
+        scopeLabel: _scoped ? _context!.label : null,
+        onWidenScope: _scoped ? _widen : null,
         highlighted: _highlighted,
         highlightedKey: _highlightedKey,
         onSelect: _select,

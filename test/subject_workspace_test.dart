@@ -148,7 +148,7 @@ void main() {
     expect(find.text(offering.syllabus[1]), findsOneWidget);
   });
 
-  testWidgets('Lab availability and search results reflect the offering', (
+  testWidgets('Lab availability and the back link reflect the offering', (
     tester,
   ) async {
     await _openOffering(tester, 'dtu-cse-s4-daa');
@@ -159,29 +159,10 @@ void main() {
     );
     expect(find.byTooltip('Search'), findsNothing);
     expect(find.byTooltip('Subjects'), findsNothing);
-    expect(
-      tester.getSize(find.byType(SubjectSearchField)),
-      const Size(312, 48),
-    );
-    final search = find.descendant(
-      of: find.byType(SubjectSearchField),
-      matching: find.byType(TextField),
-    );
-    await tester.enterText(search, 'NSUT');
-    await tester.pumpAndSettle();
-    expect(find.text('DAA · DTU'), findsNothing);
-    expect(find.text('DAA · NSUT'), findsOneWidget);
-    await _tap(tester, find.byTooltip('Clear subject search'));
-    expect(find.text('DAA · NSUT'), findsNothing);
-    await tester.enterText(search, 'algorithms');
-    await tester.pumpAndSettle();
-    await _tap(tester, find.text('DAA · NSUT'));
-    expect(
-      find.text('NSUT · Computer Science · Semester 4 · DAA'),
-      findsWidgets,
-    );
-    await _tap(tester, find.text('Lab'));
-    expect(find.text('Measure sorting performance'), findsOneWidget);
+    // The college is already known here, so there is no header search and
+    // there is a way back to the semester list.
+    expect(find.byType(SubjectSearchField), findsNothing);
+    expect(find.text('Semester 4 subjects'), findsOneWidget);
   });
 
   testWidgets(
@@ -192,10 +173,7 @@ void main() {
         'dtu-cse-s4-dbms',
         size: const Size(320, 700),
       );
-      final search = tester.getRect(find.byType(SubjectSearchField));
-      expect(search.right, 304);
-      expect(search.width, lessThan(312));
-      expect(search.height, 48);
+      expect(find.byType(SubjectSearchField), findsNothing);
       final lab = find.text('Lab');
       final tabs = find
           .ancestor(of: lab, matching: find.byType(SingleChildScrollView))

@@ -37,6 +37,11 @@ class _AppShellState extends State<AppShell> {
     if (widget.path != '/') _silkAvailable = false;
   }
 
+  /// The subject list and the subject page already know the college, so the
+  /// header search is not needed there.
+  bool get _hidesSearch =>
+      widget.path == '/search' || widget.path.startsWith('/subjects/');
+
   @override
   Widget build(BuildContext context) {
     final home = widget.path == '/';
@@ -148,7 +153,7 @@ class _AppShellState extends State<AppShell> {
                     ),
                   ),
                 ),
-                if (!home) ...[
+                if (!home && !_hidesSearch) ...[
                   const SizedBox(width: 12),
                   Flexible(
                     child: ConstrainedBox(

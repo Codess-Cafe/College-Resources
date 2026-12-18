@@ -3,12 +3,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/repositories/saved_resource_repository.dart';
 import '../../data/repositories/ai_repository.dart';
+import '../../data/repositories/catalog_request_repository.dart';
 import '../../data/repositories/contribution_repository.dart';
 import '../../data/repositories/profile_repository.dart';
 import '../../data/repositories/admin_repository.dart';
 import '../../data/repositories/resource_repository.dart';
 import '../../data/models/mock_role.dart';
 
+import 'academic_context.dart';
 import 'mock_auth.dart';
 
 class SavedSession extends StatefulWidget {
@@ -28,11 +30,14 @@ class SavedSession extends StatefulWidget {
 class SavedSessionState extends State<SavedSession> {
   late final _preferences = SharedPreferences.getInstance();
   late final auth = MockAuth(_preferences);
+  late final academicContext = AcademicContext(_preferences);
   late final ContributionRepository contributions = MockContributionRepository(
     _preferences,
     () => auth.userId,
     canModerate: () => auth.role?.canModerate ?? false,
   );
+  late final CatalogRequestRepository catalogRequests =
+      MockCatalogRequestRepository(_preferences);
   late final ProfileRepository profiles = MockProfileRepository(
     _preferences,
     () => auth.userId,
@@ -64,6 +69,7 @@ class SavedSessionState extends State<SavedSession> {
     try {
       await const ResourceRepository().restore(_preferences);
       await auth.restore();
+      await academicContext.restore();
     } catch (_) {
       if (mounted) setState(() => unavailable = true);
     } finally {
@@ -85,6 +91,8 @@ class SavedSessionState extends State<SavedSession> {
   @override
   void dispose() {
     ai.dispose();
+    academicContext.dispose();
+    catalogRequests.dispose();
     auth.dispose();
     repository.dispose();
     super.dispose();

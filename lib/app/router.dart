@@ -54,10 +54,13 @@ GoRouter createRouter({PdfSource pdfSource = bundledPdf}) => GoRouter(
                 ResourceTab.syllabus;
             return offering == null
                 ? const _Placeholder(title: 'Subject offering unavailable')
-                : SubjectWorkspace(
-                    key: ValueKey((id, tab)),
+                : _RememberOffering(
                     offering: offering,
-                    initialTab: tab,
+                    child: SubjectWorkspace(
+                      key: ValueKey((id, tab)),
+                      offering: offering,
+                      initialTab: tab,
+                    ),
                   );
           },
         ),
@@ -117,6 +120,47 @@ GoRouter createRouter({PdfSource pdfSource = bundledPdf}) => GoRouter(
     ),
   ],
 );
+
+/// Remembers the college, branch and semester of the open subject, so the
+/// header search and the home page can start from it.
+class _RememberOffering extends StatefulWidget {
+  const _RememberOffering({required this.offering, required this.child});
+
+  final SubjectOffering offering;
+  final Widget child;
+
+  @override
+  State<_RememberOffering> createState() => _RememberOfferingState();
+}
+
+class _RememberOfferingState extends State<_RememberOffering> {
+  @override
+  void initState() {
+    super.initState();
+    _remember();
+  }
+
+  @override
+  void didUpdateWidget(_RememberOffering oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.offering.id != widget.offering.id) _remember();
+  }
+
+  void _remember() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final offering = widget.offering;
+      SavedSession.maybeOf(context)?.academicContext.set(
+        institution: offering.institution,
+        branch: offering.branch,
+        semester: offering.semester,
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
 
 class _Placeholder extends StatelessWidget {
   const _Placeholder({required this.title, this.upcoming = true});

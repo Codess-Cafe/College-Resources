@@ -17,6 +17,8 @@ class SubjectResultsDropdown extends StatelessWidget {
     required this.onDismiss,
     this.highlighted = -1,
     this.highlightedKey,
+    this.scopeLabel,
+    this.onWidenScope,
   });
 
   final OverlayPortalController controller;
@@ -28,6 +30,12 @@ class SubjectResultsDropdown extends StatelessWidget {
   final VoidCallback onDismiss;
   final int highlighted;
   final GlobalKey? highlightedKey;
+
+  /// When set, results are limited to this college, branch and semester.
+  final String? scopeLabel;
+
+  /// Lets the student search everything instead of the limited scope.
+  final VoidCallback? onWidenScope;
 
   @override
   Widget build(BuildContext context) => OverlayPortal.overlayChildLayoutBuilder(
@@ -81,7 +89,22 @@ class SubjectResultsDropdown extends StatelessWidget {
                   child: SingleChildScrollView(
                     primary: false,
                     padding: const EdgeInsets.all(5),
-                    child: results.isEmpty
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (scopeLabel != null)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 8, 14, 4),
+                            child: Text(
+                              'Showing $scopeLabel',
+                              style: const TextStyle(
+                                color: AppColors.muted,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        results.isEmpty
                         ? Padding(
                             padding: const EdgeInsets.all(14),
                             child: Semantics(
@@ -119,6 +142,18 @@ class SubjectResultsDropdown extends StatelessWidget {
                                 ),
                             ],
                           ),
+                        if (onWidenScope != null)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton(
+                              onPressed: onWidenScope,
+                              child: const Text(
+                                'Search all colleges and semesters',
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),

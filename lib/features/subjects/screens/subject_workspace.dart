@@ -5,6 +5,7 @@ import '../../../core/constants/app_breakpoints.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../data/models/subject_offering.dart';
+import '../../search/screens/search_screen.dart';
 import '../../../shared/widgets/tubelight_tab_bar.dart';
 import '../widgets/contextual_assistant.dart';
 import '../widgets/resource_list.dart';
@@ -91,9 +92,16 @@ class _SubjectWorkspaceState extends State<SubjectWorkspace> {
                   Wrap(
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      TextButton(
-                        onPressed: () => context.go('/'),
-                        child: const Text('Home'),
+                      TextButton.icon(
+                        onPressed: () => context.go(
+                          browsePath(
+                            offering.institution,
+                            offering.branch,
+                            offering.semester,
+                          ),
+                        ),
+                        icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                        label: Text('Semester ${offering.semester} subjects'),
                       ),
                       const Icon(Icons.chevron_right_rounded, size: 15),
                       Padding(
