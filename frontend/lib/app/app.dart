@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
 import 'router.dart';
 import '../features/saved/saved_session.dart';
 import '../core/theme/app_theme.dart';
 import '../features/saved/mock_auth.dart';
+import '../features/saved/backend_auth.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -16,7 +18,13 @@ class StudyHubApp extends StatefulWidget {
 
 class _StudyHubAppState extends State<StudyHubApp> {
   late final _preferences = SharedPreferences.getInstance();
-  late final _auth = MockAuth(_preferences);
+  late final _auth = MockAuth(
+    _preferences,
+    authentication: BackendAuthenticationAdapter(),
+    developmentAuthentication: kDebugMode
+        ? const DevelopmentOnlyAuthenticationAdapter()
+        : null,
+  );
   late final _router = createRouter(auth: _auth);
 
   @override

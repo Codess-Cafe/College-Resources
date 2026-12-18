@@ -28,10 +28,20 @@ class _ExpiredAuthenticationAdapter implements AuthenticationAdapter {
   );
 
   @override
+  Future<AuthenticatedIdentity> authenticateGoogle({
+    required String idToken,
+    required String accountIntent,
+  }) async =>
+      throw const AuthException('Google authentication is unavailable.');
+
+  @override
   Future<void> logout() async {}
 
   @override
   Future<AuthenticatedIdentity?> refresh() async => null;
+
+  @override
+  Future<void> dispose() async {}
 }
 
 void main() {

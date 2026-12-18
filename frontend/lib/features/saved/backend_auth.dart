@@ -1,0 +1,244 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:http/http.dart' as http;
+
+import '../../data/models/mock_role.dart';
+import 'auth_http_client.dart';
+import 'auth_token_store.dart';
+import 'mock_auth.dart';
+
+const _defaultApiBaseUrl = String.fromEnvironment(
+  'STUDY_HUB_API_BASE_URL',
+  defaultValue: 'http://localhost:8080/api/v1',
+);
+const _googleServerClientId = String.fromEnvironment('GOOGLE_SERVER_CLIENT_ID');
+
+class BackendAuthenticationAdapter
+    implements GoogleIdTokenAuthenticationAdapter {
+  BackendAuthenticationAdapter({
+    http.Client? client,
+    AuthTokenStore? tokenStore,
+    GoogleSignIn? googleSignIn,
+    String apiBaseUrl = _defaultApiBaseUrl,
+    this.serverClientId = _googleServerClientId,
+  }) : _client = client ?? createAuthHttpClient(),
+       _tokenStore = tokenStore ?? createAuthTokenStore(),
+       _googleSignIn = googleSignIn ?? GoogleSignIn.instance,
+       _apiBaseUrl = apiBaseUrl.replaceFirst(RegExp(r'/$'), '');
+
+  final http.Client _client;
+  final AuthTokenStore _tokenStore;
+  final GoogleSignIn _googleSignIn;
+  final String _apiBaseUrl;
+  final String serverClientId;
+  Future<void>? _googleInitialization;
+  String? _accessToken;
+
+  @override
+  Future<void> initializeGoogleSignIn() =>
+      _googleInitialization ??= _googleSignIn.initialize(
+        serverClientId: serverClientId.isEmpty ? null : serverClientId,
+      );
+
+  @override
+  Future<String> authenticateGoogleAccount(GoogleSignInAccount account) async {
+    final idToken = account.authentication.idToken;
+    if (idToken == null || idToken.isEmpty) {
+      throw const AuthException(
+        'Google did not return an ID token. Check the OAuth client configuration.',
+      );
+    }
+    return idToken;
+  }
+
+  @override
+  Future<String> requestGoogleIdToken() async {
+    if (kIsWeb) {
+      throw const AuthException(
+        'Use the Google sign-in button to continue on the web.',
+      );
+    }
+    if (serverClientId.isEmpty) {
+      throw const AuthException(
+        'Google sign-in is not configured. Set GOOGLE_SERVER_CLIENT_ID at build time.',
+      );
+    }
+    await initializeGoogleSignIn();
+    try {
+      final account = await _googleSignIn.authenticate();
+      return await authenticateGoogleAccount(account);
+    } on AuthException {
+      rethrow;
+    } catch (error) {
+      throw AuthException('Google sign-in failed: $error');
+    }
+  }
+
+  @override
+  Future<AuthenticatedIdentity> authenticate({
+    required String identifier,
+    required String password,
+  }) async {
+    throw const AuthException(
+      'Password authentication is unavailable for backend accounts.',
+    );
+  }
+
+  @override
+  Future<AuthenticatedIdentity> authenticateGoogle({
+    required String idToken,
+    required String accountIntent,
+  }) async {
+    final response = await _send(
+      'POST',
+      '/auth/google',
+      body: {'idToken': idToken, 'accountIntent': accountIntent},
+    );
+    final session = _decodeJson(response);
+    final identity = _identityFromSession(session);
+    if (identity.role != MockRole.contributor) {
+      throw const AuthException(
+        'The server did not authorize contributor access.',
+      );
+    }
+    final refreshToken = session['refreshToken'];
+    if (!kIsWeb && refreshToken is String) {
+      await _tokenStore.write(refreshToken);
+    }
+    return identity;
+  }
+
+  @override
+  Future<AuthenticatedIdentity?> refresh() async {
+    final refreshToken = await _tokenStore.read();
+    if (!kIsWeb && refreshToken == null) return null;
+    final response = await _send(
+      'POST',
+      '/auth/refresh',
+      body: refreshToken == null ? const {} : {'refreshToken': refreshToken},
+      allowUnauthorized: true,
+    );
+    if (response.statusCode == 401) {
+      _accessToken = null;
+      await _tokenStore.write(null);
+      return null;
+    }
+    final session = _decodeJson(response);
+    final identity = _identityFromSession(session);
+    final rotatedRefreshToken = session['refreshToken'];
+    if (!kIsWeb && rotatedRefreshToken is String) {
+      await _tokenStore.write(rotatedRefreshToken);
+    }
+    return identity;
+  }
+
+  @override
+  Future<void> logout() async {
+    final refreshToken = await _tokenStore.read();
+    try {
+      await _send(
+        'POST',
+        '/auth/logout',
+        body: refreshToken == null ? const {} : {'refreshToken': refreshToken},
+        allowUnauthorized: true,
+      );
+    } finally {
+      _accessToken = null;
+      await _tokenStore.write(null);
+      await _googleSignIn.signOut();
+    }
+  }
+
+  @override
+  Future<void> dispose() async {
+    _client.close();
+  }
+
+  Future<http.Response> _send(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+    bool allowUnauthorized = false,
+  }) async {
+    final uri = Uri.parse('$_apiBaseUrl$path');
+    final isLocalDevelopmentHost =
+        uri.host == 'localhost' || uri.host == '127.0.0.1';
+    if (uri.scheme != 'https' && !isLocalDevelopmentHost) {
+      throw const AuthException(
+        'Authentication requests require HTTPS outside local development.',
+      );
+    }
+    final headers = <String, String>{'content-type': 'application/json'};
+    if (!kIsWeb) headers['x-auth-transport'] = 'native';
+    if (_accessToken != null) {
+      headers['authorization'] = 'Bearer $_accessToken';
+    }
+    final request = http.Request(method, uri)
+      ..headers.addAll(headers)
+      ..body = jsonEncode(body ?? const <String, Object?>{});
+    final streamed = await _client.send(request);
+    final response = await http.Response.fromStream(streamed);
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response;
+    }
+    if (allowUnauthorized && response.statusCode == 401) return response;
+    String message = 'Authentication request failed.';
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic> &&
+          decoded['error'] is Map<String, dynamic>) {
+        message =
+            (decoded['error'] as Map<String, dynamic>)['message'] as String? ??
+            message;
+      }
+    } on FormatException {
+      // Keep a useful generic message for non-JSON server errors.
+    }
+    throw AuthException(message);
+  }
+
+  Map<String, dynamic> _decodeJson(http.Response response) {
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw const AuthException(
+        'The authentication server returned invalid data.',
+      );
+    }
+    return decoded;
+  }
+
+  AuthenticatedIdentity _identityFromSession(Map<String, dynamic> session) {
+    final user = session['user'];
+    final accessToken = session['accessToken'];
+    final expiresIn = session['expiresIn'];
+    if (user is! Map<String, dynamic> ||
+        accessToken is! String ||
+        expiresIn is! int) {
+      throw const AuthException(
+        'The authentication server returned an invalid session.',
+      );
+    }
+    final role = switch (user['role']) {
+      'admin' => MockRole.admin,
+      'contributor' => MockRole.contributor,
+      'user' => MockRole.user,
+      _ => throw const AuthException(
+        'The server returned an unsupported account role.',
+      ),
+    };
+    final id = user['id'];
+    if (id is! String) {
+      throw const AuthException(
+        'The authentication server returned an invalid user.',
+      );
+    }
+    _accessToken = accessToken;
+    return AuthenticatedIdentity(
+      id: id,
+      role: role,
+      expiresAt: DateTime.now().add(Duration(seconds: expiresIn)),
+    );
+  }
+}

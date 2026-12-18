@@ -1,0 +1,98 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:google_sign_in_web/web_only.dart';
+
+import 'mock_auth.dart';
+
+Widget buildContributorGoogleButton({
+  required MockAuth auth,
+  required bool enabled,
+  required VoidCallback onStarted,
+  required VoidCallback onCompleted,
+  required ValueChanged<Object> onFailed,
+}) => _WebContributorGoogleButton(
+  auth: auth,
+  enabled: enabled,
+  onStarted: onStarted,
+  onCompleted: onCompleted,
+  onFailed: onFailed,
+);
+
+class _WebContributorGoogleButton extends StatefulWidget {
+  const _WebContributorGoogleButton({
+    required this.auth,
+    required this.enabled,
+    required this.onStarted,
+    required this.onCompleted,
+    required this.onFailed,
+  });
+
+  final MockAuth auth;
+  final bool enabled;
+  final VoidCallback onStarted;
+  final VoidCallback onCompleted;
+  final ValueChanged<Object> onFailed;
+
+  @override
+  State<_WebContributorGoogleButton> createState() =>
+      _WebContributorGoogleButtonState();
+}
+
+class _WebContributorGoogleButtonState
+    extends State<_WebContributorGoogleButton> {
+  StreamSubscription<GoogleSignInAuthenticationEvent>? _subscription;
+  late final Future<void> _initialized;
+
+  @override
+  void initState() {
+    super.initState();
+    _subscription = GoogleSignIn.instance.authenticationEvents.listen(
+      _onAuthenticationEvent,
+      onError: widget.onFailed,
+    );
+    _initialized = widget.auth.initializeGoogleSignIn();
+  }
+
+  Future<void> _onAuthenticationEvent(
+    GoogleSignInAuthenticationEvent event,
+  ) async {
+    if (event is! GoogleSignInAuthenticationEventSignIn || !widget.enabled) {
+      return;
+    }
+    widget.onStarted();
+    try {
+      await widget.auth.signInWithGoogleAccount(event.user);
+      widget.onCompleted();
+    } catch (error) {
+      widget.onFailed(error);
+    }
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<void>(
+    future: _initialized,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return TextButton(
+          onPressed: null,
+          child: const Text('Google sign-in is unavailable.'),
+        );
+      }
+      if (snapshot.connectionState != ConnectionState.done || !widget.enabled) {
+        return const SizedBox(
+          height: 44,
+          child: Center(child: CircularProgressIndicator()),
+        );
+      }
+      return SizedBox(height: 44, child: renderButton());
+    },
+  );
+}

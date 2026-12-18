@@ -1,0 +1,131 @@
+import 'dart:async';
+
+import 'package:codess_study_hub/app/router.dart';
+import 'package:codess_study_hub/data/models/mock_role.dart';
+import 'package:codess_study_hub/features/saved/mock_auth.dart';
+import 'package:codess_study_hub/features/saved/saved_session.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _FakeGoogleAuthenticationAdapter
+    implements GoogleIdTokenAuthenticationAdapter {
+  _FakeGoogleAuthenticationAdapter({this.restoreGate});
+
+  final Completer<AuthenticatedIdentity?>? restoreGate;
+  String? receivedIntent;
+  var loggedOut = false;
+
+  @override
+  Future<void> initializeGoogleSignIn() async {}
+
+  @override
+  Future<String> requestGoogleIdToken() async => 'test-google-id-token';
+
+  @override
+  Future<String> authenticateGoogleAccount(GoogleSignInAccount account) async =>
+      'test-google-id-token';
+
+  @override
+  Future<AuthenticatedIdentity> authenticateGoogle({
+    required String idToken,
+    required String accountIntent,
+  }) async {
+    receivedIntent = accountIntent;
+    return AuthenticatedIdentity(
+      id: 'contributor-1',
+      role: MockRole.contributor,
+      expiresAt: DateTime.now().add(const Duration(minutes: 15)),
+    );
+  }
+
+  @override
+  Future<AuthenticatedIdentity> authenticate({
+    required String identifier,
+    required String password,
+  }) async => throw const AuthException('Password login is disabled.');
+
+  @override
+  Future<AuthenticatedIdentity?> refresh() =>
+      restoreGate?.future ?? Future.value(null);
+
+  @override
+  Future<void> logout() async {
+    loggedOut = true;
+  }
+
+  @override
+  Future<void> dispose() async {}
+}
+
+void main() {
+  testWidgets('contributor route waits until session restoration completes', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final restoreGate = Completer<AuthenticatedIdentity?>();
+    final auth = MockAuth(
+      SharedPreferences.getInstance(),
+      authentication: _FakeGoogleAuthenticationAdapter(
+        restoreGate: restoreGate,
+      ),
+    );
+    final router = createRouter(auth: auth)..go('/contributor');
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      SavedSession(
+        auth: auth,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Contributor dashboard'), findsNothing);
+    expect(find.text('Choose account and continue'), findsOneWidget);
+
+    restoreGate.complete(null);
+    await tester.pumpAndSettle();
+    expect(find.text('Contributor dashboard'), findsNothing);
+    expect(find.text('Choose account and continue'), findsOneWidget);
+  });
+
+  testWidgets('contributor login exchanges a Google token and signs out', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final adapter = _FakeGoogleAuthenticationAdapter();
+    final auth = MockAuth(
+      SharedPreferences.getInstance(),
+      authentication: adapter,
+    );
+    final router = createRouter(auth: auth)
+      ..go('/login?from=https%3A%2F%2Fattacker.example');
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      SavedSession(
+        auth: auth,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await auth.restore();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Choose account and continue'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Contributor'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue with Google'));
+    await tester.pumpAndSettle();
+
+    expect(adapter.receivedIntent, 'contributor');
+    expect(auth.role, MockRole.contributor);
+    expect(find.text('Contributor dashboard'), findsOneWidget);
+
+    await tester.tap(find.text('Sign out'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(adapter.loggedOut, isTrue);
+    expect(auth.role, isNull);
+    expect(find.text('Find your subjects.'), findsOneWidget);
+  });
+}

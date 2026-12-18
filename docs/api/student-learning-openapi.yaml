@@ -448,13 +448,27 @@ paths:
     post:
       tags:
       - Authentication
-      summary: Exchange Google authorization code
-      description: Proposed native/web OAuth code flow with PKCE; verify provider
-        identity, redirect URI and login state. Final browser session transport remains
-        undecided.
+      summary: Authenticate a Google identity
+      description: >-
+        Accept a Google ID token or the existing authorization-code/PKCE exchange.
+        The backend verifies the signature, issuer, audience, expiry and verified
+        email, and identifies the account by Google's stable subject. accountIntent
+        is an onboarding request only; it cannot grant admin permissions. New
+        contributor accounts are created automatically. The response sets an
+        HttpOnly refresh cookie for web clients; native clients request a refresh
+        token in the response and must store it in secure platform storage.
       x-phase: MVP
       operationId: post_auth_google
       security: []
+      parameters:
+      - name: X-Auth-Transport
+        in: header
+        required: false
+        description: Set to native to receive the refresh token in JSON; omit for HttpOnly-cookie web transport.
+        schema:
+          type: string
+          enum:
+          - native
       responses:
         '200':
           description: Successful response
@@ -464,6 +478,10 @@ paths:
                 $ref: '#/components/schemas/TokenResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/RateLimited'
         '500':
@@ -479,10 +497,22 @@ paths:
       tags:
       - Authentication
       summary: Rotate refresh token
-      description: Rotate refresh token
+      description: >-
+        Rotate the refresh token. Web clients send the HttpOnly cookie; native
+        clients send the token in the request body. Each refresh invalidates the
+        prior refresh token and replaces the access token.
       x-phase: MVP
       operationId: post_auth_refresh
       security: []
+      parameters:
+      - name: X-Auth-Transport
+        in: header
+        required: false
+        description: Set to native to receive the rotated refresh token in JSON; omit for cookie transport.
+        schema:
+          type: string
+          enum:
+          - native
       responses:
         '200':
           description: Successful response
@@ -492,12 +522,14 @@ paths:
                 $ref: '#/components/schemas/TokenResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/RateLimited'
         '500':
           $ref: '#/components/responses/ServerError'
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
@@ -507,7 +539,7 @@ paths:
       tags:
       - Authentication
       summary: Revoke refresh session
-      description: Revoke refresh session
+      description: Revoke the refresh session and clear the web cookie.
       x-phase: MVP
       operationId: post_auth_logout
       security: []
@@ -521,7 +553,7 @@ paths:
         '500':
           $ref: '#/components/responses/ServerError'
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
@@ -531,7 +563,7 @@ paths:
       tags:
       - User Profile
       summary: Get own profile
-      description: Get own profile
+      description: Get own profile and server-resolved application role.
       x-phase: MVP
       operationId: get_me
       security:
@@ -542,7 +574,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Profile'
+                $ref: '#/components/schemas/AuthenticatedUser'
         '400':
           $ref: '#/components/responses/BadRequest'
         '429':
@@ -1979,31 +2011,74 @@ components:
           type: integer
         refreshToken:
           type: string
+          description: Returned only when X-Auth-Transport is native; otherwise set as an HttpOnly cookie.
+        user:
+          $ref: '#/components/schemas/AuthenticatedUser'
       required:
       - accessToken
       - expiresIn
-      - refreshToken
+      - user
     GoogleExchange:
       type: object
       properties:
+        idToken:
+          type: string
+          description: Google ID token obtained from the Google Sign-In SDK.
         authorizationCode:
           type: string
+          description: Existing OAuth authorization-code flow; use with codeVerifier and redirectUri.
         codeVerifier:
           type: string
         redirectUri:
           type: string
           format: uri
-      required:
-      - authorizationCode
-      - codeVerifier
-      - redirectUri
+        accountIntent:
+          type: string
+          enum:
+          - user
+          - contributor
+          default: user
+          description: Signup intent only; authorization is resolved from the database.
+      oneOf:
+      - required:
+        - idToken
+      - required:
+        - authorizationCode
+        - codeVerifier
+        - redirectUri
     RefreshRequest:
       type: object
       properties:
         refreshToken:
           type: string
+          description: Required for native clients; browser clients use the HttpOnly cookie.
+    AuthenticatedUser:
+      type: object
+      properties:
+        id: *id001
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+        avatarUrl:
+          type: string
+          nullable: true
+        institutionId:
+          type: string
+          format: uuid
+          nullable: true
+        role:
+          type: string
+          enum:
+          - user
+          - contributor
+          - admin
       required:
-      - refreshToken
+      - id
+      - email
+      - displayName
+      - role
     Profile:
       type: object
       properties:
