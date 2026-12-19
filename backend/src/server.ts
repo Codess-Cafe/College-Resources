@@ -4,10 +4,12 @@ import { loadConfig } from "./config.js";
 import { GoogleTokenVerifier } from "./auth/google_verifier.js";
 import { PostgresAuthStore } from "./auth/postgres_store.js";
 import { AuthService } from "./auth/service.js";
+import { PostgresInstitutionStore } from "./institutions/postgres_store.js";
 
 const config = loadConfig();
 const pool = new Pool({ connectionString: config.databaseUrl });
 const store = new PostgresAuthStore(pool);
+const institutionStore = new PostgresInstitutionStore(pool);
 const google = new GoogleTokenVerifier(
   config.googleClientIds,
   config.googleClientSecret,
@@ -19,7 +21,7 @@ const auth = new AuthService(
   config.refreshTtlSeconds,
   config.adminEmailAllowlist,
 );
-const app = createApp(auth, config);
+const app = createApp(auth, config, institutionStore);
 
 const server = app.listen(config.port, () => {
   console.info(`Codess Study Hub API listening on port ${config.port}.`);

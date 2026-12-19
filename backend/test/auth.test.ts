@@ -12,6 +12,12 @@ import type {
   GoogleIdentityVerifier,
   StoredUser,
 } from "../src/auth/types.js";
+import type {
+  Institution,
+  InstitutionFields,
+  InstitutionList,
+  InstitutionStore,
+} from "../src/institutions/types.js";
 import type { ServerConfig } from "../src/config.js";
 
 class MemoryAuthStore implements AuthStore {
@@ -145,6 +151,96 @@ class FakeGoogleVerifier implements GoogleIdentityVerifier {
   }
 }
 
+class MemoryInstitutionStore implements InstitutionStore {
+  readonly institutions = new Map<string, Institution>();
+
+  async list(input: {
+    search: string;
+    page: number;
+    pageSize: number;
+    activeOnly?: boolean;
+  }): Promise<InstitutionList> {
+    const search = input.search.toLowerCase();
+    const matches = [...this.institutions.values()]
+      .filter((institution) => !input.activeOnly || institution.isActive)
+      .filter(
+        (institution) =>
+          !search ||
+          [institution.name, institution.shortName, institution.slug].some(
+            (value) => value.toLowerCase().includes(search),
+          ),
+      )
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const start = (input.page - 1) * input.pageSize;
+    return {
+      items: matches.slice(start, start + input.pageSize),
+      total: matches.length,
+      page: input.page,
+      pageSize: input.pageSize,
+    };
+  }
+
+  async get(id: string): Promise<Institution | null> {
+    return this.institutions.get(id) ?? null;
+  }
+
+  async create(fields: Required<InstitutionFields>): Promise<Institution> {
+    if (
+      [...this.institutions.values()].some(
+        (institution) => institution.slug === fields.slug,
+      )
+    ) {
+      throw Object.assign(new Error("duplicate slug"), { code: "23505" });
+    }
+    const now = new Date().toISOString();
+    const institution: Institution = {
+      id: `00000000-0000-4000-8000-${String(this.institutions.size + 1).padStart(12, "0")}`,
+      ...fields,
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.institutions.set(institution.id, institution);
+    return institution;
+  }
+
+  async update(
+    id: string,
+    fields: InstitutionFields,
+  ): Promise<Institution | null> {
+    const existing = this.institutions.get(id);
+    if (!existing) return null;
+    if (
+      fields.slug &&
+      [...this.institutions.values()].some(
+        (institution) =>
+          institution.id !== id && institution.slug === fields.slug,
+      )
+    ) {
+      throw Object.assign(new Error("duplicate slug"), { code: "23505" });
+    }
+    const updated = {
+      ...existing,
+      ...fields,
+      updatedAt: new Date().toISOString(),
+    };
+    this.institutions.set(id, updated);
+    return updated;
+  }
+
+  async setActive(id: string, isActive: boolean): Promise<Institution | null> {
+    const existing = this.institutions.get(id);
+    if (!existing) return null;
+    const updated = {
+      ...existing,
+      isActive,
+      updatedAt: new Date().toISOString(),
+    };
+    this.institutions.set(id, updated);
+    return updated;
+  }
+}
+
 const config: ServerConfig = {
   nodeEnv: "test",
   port: 8080,
@@ -162,6 +258,7 @@ const config: ServerConfig = {
 
 const fixture = () => {
   const store = new MemoryAuthStore();
+  const institutionStore = new MemoryInstitutionStore();
   const google = new FakeGoogleVerifier();
   const auth = new AuthService(
     store,
@@ -188,8 +285,11 @@ const fixture = () => {
     name: "Study Hub Admin",
     picture: null,
   });
-  return { store, google, auth };
+  return { store, google, auth, institutionStore };
 };
+
+const createTestApp = (auth: AuthService, institutionStore = new MemoryInstitutionStore()) =>
+  createApp(auth, config, institutionStore);
 
 describe("contributor Google authentication", () => {
   it("creates a contributor account and issues a session for a new subject", async () => {
@@ -281,8 +381,8 @@ describe("contributor Google authentication", () => {
   });
 
   it("requires a valid backend session for the protected profile route", async () => {
-    const { auth } = fixture();
-    const app = createApp(auth, config);
+    const { auth, institutionStore } = fixture();
+    const app = createTestApp(auth, institutionStore);
     const unauthenticated = await request(app).get("/api/v1/me");
     assert.equal(unauthenticated.status, 401);
 
@@ -298,8 +398,8 @@ describe("contributor Google authentication", () => {
   });
 
   it("uses an HttpOnly refresh cookie for web and omits the token from JSON", async () => {
-    const { auth } = fixture();
-    const app = createApp(auth, config);
+    const { auth, institutionStore } = fixture();
+    const app = createTestApp(auth, institutionStore);
     const response = await request(app)
       .post("/api/v1/auth/google")
       .set("Origin", "https://study.example")
@@ -314,8 +414,8 @@ describe("contributor Google authentication", () => {
   });
 
   it("does not grant admin to an email outside the backend allowlist", async () => {
-    const { auth, store } = fixture();
-    const response = await request(createApp(auth, config))
+    const { auth, store, institutionStore } = fixture();
+    const response = await request(createTestApp(auth, institutionStore))
       .post("/api/v1/auth/google")
       .send({ idToken: "new-google-id-token", accountIntent: "admin" });
     assert.equal(response.status, 403);
@@ -349,8 +449,8 @@ describe("contributor Google authentication", () => {
   });
 
   it("authorizes admin APIs only for allowlisted admin sessions", async () => {
-    const { auth } = fixture();
-    const app = createApp(auth, config);
+    const { auth, institutionStore } = fixture();
+    const app = createTestApp(auth, institutionStore);
     const unauthenticated = await request(app).get("/api/v1/admin/test");
     assert.equal(unauthenticated.status, 401);
 
@@ -371,5 +471,90 @@ describe("contributor Google authentication", () => {
       .get("/api/v1/admin/test")
       .set("Authorization", `Bearer ${admin.accessToken}`);
     assert.equal(allowed.status, 404);
+  });
+
+  it("supports authenticated institute CRUD, search, pagination and soft deactivation", async () => {
+    const { auth, institutionStore } = fixture();
+    const app = createTestApp(auth, institutionStore);
+    const unauthenticated = await request(app).get("/api/v1/admin/institutions");
+    assert.equal(unauthenticated.status, 401);
+
+    const contributor = await auth.signInWithIdToken(
+      "new-google-id-token",
+      "contributor",
+    );
+    const forbidden = await request(app)
+      .get("/api/v1/admin/institutions")
+      .set("Authorization", `Bearer ${contributor.accessToken}`);
+    assert.equal(forbidden.status, 403);
+
+    const admin = await auth.signInWithIdToken(
+      "authorized-admin-id-token",
+      "admin",
+    );
+    const headers = { Authorization: `Bearer ${admin.accessToken}` };
+    const created = await request(app)
+      .post("/api/v1/admin/institutions")
+      .set(headers)
+      .send({
+        name: "Delhi Technical University",
+        shortName: "DTU",
+        slug: "dtu",
+        websiteUrl: "https://dtu.ac.in",
+      });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.isActive, true);
+
+    const duplicate = await request(app)
+      .post("/api/v1/admin/institutions")
+      .set(headers)
+      .send({
+        name: "Duplicate DTU",
+        shortName: "DTU",
+        slug: "DTU",
+        websiteUrl: "https://example.edu",
+      });
+    assert.equal(duplicate.status, 409);
+
+    const invalid = await request(app)
+      .post("/api/v1/admin/institutions")
+      .set(headers)
+      .send({ name: "Missing fields" });
+    assert.equal(invalid.status, 400);
+
+    const listed = await request(app)
+      .get("/api/v1/admin/institutions?search=Delhi&page=1&pageSize=1")
+      .set(headers);
+    assert.equal(listed.status, 200);
+    assert.equal(listed.body.total, 1);
+    assert.equal(listed.body.items[0].slug, "dtu");
+
+    const id = created.body.id as string;
+    const detail = await request(app)
+      .get(`/api/v1/admin/institutions/${id}`)
+      .set(headers);
+    assert.equal(detail.status, 200);
+
+    const updated = await request(app)
+      .patch(`/api/v1/admin/institutions/${id}`)
+      .set(headers)
+      .send({ shortName: "DTU Delhi" });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.body.shortName, "DTU Delhi");
+
+    const deactivated = await request(app)
+      .patch(`/api/v1/admin/institutions/${id}/status`)
+      .set(headers)
+      .send({ isActive: false });
+    assert.equal(deactivated.status, 200);
+    assert.equal(deactivated.body.isActive, false);
+    assert.equal(institutionStore.institutions.size, 1);
+    assert.deepEqual((await request(app).get("/api/v1/institutions")).body, []);
+
+    const reactivated = await request(app)
+      .patch(`/api/v1/admin/institutions/${id}/status`)
+      .set(headers)
+      .send({ isActive: true });
+    assert.equal(reactivated.body.isActive, true);
   });
 });

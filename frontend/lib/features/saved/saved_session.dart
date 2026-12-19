@@ -7,6 +7,7 @@ import '../../data/repositories/catalog_request_repository.dart';
 import '../../data/repositories/contribution_repository.dart';
 import '../../data/repositories/profile_repository.dart';
 import '../../data/repositories/admin_repository.dart';
+import '../../data/repositories/institution_repository.dart';
 import '../../data/repositories/resource_repository.dart';
 import '../../data/models/mock_role.dart';
 
@@ -54,6 +55,7 @@ class SavedSessionState extends State<SavedSession> {
     canModerate: () => auth.role?.canModerate ?? false,
     canAdminister: () => auth.role?.canAdminister ?? false,
   );
+  late final InstitutionRepository institutions = InstitutionRepository(auth);
   Set<String> savedIds = {};
   bool loading = true;
   bool unavailable = false;

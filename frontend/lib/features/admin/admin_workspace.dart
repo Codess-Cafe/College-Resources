@@ -10,13 +10,15 @@ import '../../data/models/mock_role.dart';
 import '../../data/models/subject_offering.dart';
 import '../../data/repositories/admin_repository.dart';
 import '../saved/saved_session.dart';
+import 'institution_management_section.dart';
 
 enum _AdminSection {
   overview('Overview', Icons.space_dashboard_outlined),
   contributions('Contributions', Icons.rate_review_outlined),
   resources('Resources', Icons.library_books_outlined),
   reports('Reports', Icons.flag_outlined),
-  catalogue('Academic Catalogue', Icons.account_tree_outlined);
+  catalogue('Academic Catalogue', Icons.account_tree_outlined),
+  institutions('Institutes', Icons.account_balance_outlined);
 
   const _AdminSection(this.label, this.icon);
   final String label;
@@ -323,7 +325,7 @@ class _AdminWorkspaceState extends State<AdminWorkspace> {
                     style: AppTypography.display.copyWith(fontSize: 32),
                   ),
                   const Text(
-                    'Functional mock prototype · local device state only',
+                    'Institutes use the connected backend API.',
                     style: TextStyle(color: AppColors.muted, fontSize: 12),
                   ),
                 ],
@@ -352,6 +354,9 @@ class _AdminWorkspaceState extends State<AdminWorkspace> {
           _AdminSection.resources => _resourcesContent(session),
           _AdminSection.reports => _reportsContent(session),
           _AdminSection.catalogue => _catalogueContent(session),
+          _AdminSection.institutions => InstitutionManagementSection(
+            repository: session.institutions,
+          ),
         },
       ),
     ],
@@ -1008,7 +1013,7 @@ class _AdminAccessGate extends StatelessWidget {
                   ),
                   const SizedBox(height: 10),
                   const Text(
-                    'This development role is simulated locally. Production authentication must use a backend-issued secure session.',
+                    'Administrator access requires a valid backend-authorized session.',
                     style: TextStyle(color: AppColors.muted),
                   ),
                   const SizedBox(height: 20),
@@ -1021,7 +1026,7 @@ class _AdminAccessGate extends StatelessWidget {
                       child: Text(
                         session.loading
                             ? 'Restoring session…'
-                            : 'Sign in with admin credentials',
+                            : 'Sign in with Google',
                       ),
                     ),
                   ),

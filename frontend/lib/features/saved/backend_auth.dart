@@ -16,7 +16,7 @@ const _defaultApiBaseUrl = String.fromEnvironment(
 const _googleServerClientId = String.fromEnvironment('GOOGLE_SERVER_CLIENT_ID');
 
 class BackendAuthenticationAdapter
-    implements GoogleIdTokenAuthenticationAdapter {
+    implements GoogleIdTokenAuthenticationAdapter, AdminApiAdapter {
   BackendAuthenticationAdapter({
     http.Client? client,
     AuthTokenStore? tokenStore,
@@ -158,6 +158,24 @@ class BackendAuthenticationAdapter
   }
 
   @override
+  Future<Object?> requestAdminApi(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+  }) async {
+    if (!path.startsWith('/admin/institutions')) {
+      throw const AuthException('Unsupported administrator API path.');
+    }
+    final response = await _send(method, path, body: body);
+    if (response.body.isEmpty) return null;
+    try {
+      return jsonDecode(response.body);
+    } on FormatException {
+      throw const AuthException('The administrator API returned invalid JSON.');
+    }
+  }
+
+  @override
   Future<void> dispose() async {
     _client.close();
   }
@@ -181,9 +199,12 @@ class BackendAuthenticationAdapter
     if (_accessToken != null) {
       headers['authorization'] = 'Bearer $_accessToken';
     }
-    final request = http.Request(method, uri)
-      ..headers.addAll(headers)
-      ..body = jsonEncode(body ?? const <String, Object?>{});
+    final normalizedMethod = method.toUpperCase();
+    final request = http.Request(normalizedMethod, uri)
+      ..headers.addAll(headers);
+    if (normalizedMethod != 'GET' && normalizedMethod != 'HEAD') {
+      request.body = jsonEncode(body ?? const <String, Object?>{});
+    }
     final streamed = await _client.send(request);
     final response = await http.Response.fromStream(streamed);
     if (response.statusCode >= 200 && response.statusCode < 300) {
