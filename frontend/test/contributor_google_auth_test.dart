@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:codess_study_hub/app/router.dart';
 import 'package:codess_study_hub/data/models/mock_role.dart';
+import 'package:codess_study_hub/features/admin/admin_workspace.dart';
 import 'package:codess_study_hub/features/saved/mock_auth.dart';
 import 'package:codess_study_hub/features/saved/saved_session.dart';
 import 'package:flutter/material.dart';
@@ -14,6 +15,10 @@ class _FakeGoogleAuthenticationAdapter
   _FakeGoogleAuthenticationAdapter({this.restoreGate});
 
   final Completer<AuthenticatedIdentity?>? restoreGate;
+  final Map<String, MockRole> rolesByIntent = {
+    'contributor': MockRole.contributor,
+    'admin': MockRole.admin,
+  };
   String? receivedIntent;
   var loggedOut = false;
 
@@ -34,8 +39,8 @@ class _FakeGoogleAuthenticationAdapter
   }) async {
     receivedIntent = accountIntent;
     return AuthenticatedIdentity(
-      id: 'contributor-1',
-      role: MockRole.contributor,
+      id: '$accountIntent-1',
+      role: rolesByIntent[accountIntent]!,
       expiresAt: DateTime.now().add(const Duration(minutes: 15)),
     );
   }
@@ -127,5 +132,37 @@ void main() {
     expect(adapter.loggedOut, isTrue);
     expect(auth.role, isNull);
     expect(find.text('Find your subjects.'), findsOneWidget);
+  });
+
+  testWidgets('admin login requests admin authorization from the backend', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final adapter = _FakeGoogleAuthenticationAdapter();
+    final auth = MockAuth(
+      SharedPreferences.getInstance(),
+      authentication: adapter,
+    );
+    final router = createRouter(auth: auth)..go('/login');
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      SavedSession(
+        auth: auth,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await auth.restore();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Choose account and continue'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Admin'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue with Google'));
+    await tester.pumpAndSettle();
+
+    expect(adapter.receivedIntent, 'admin');
+    expect(auth.role, MockRole.admin);
+    expect(find.byType(AdminWorkspace), findsOneWidget);
   });
 }

@@ -57,6 +57,14 @@ class MemoryAuthStore implements AuthStore {
     return { ...entry[1] };
   }
 
+  async setAdminRole(userId: string, verifiedEmail: string): Promise<StoredUser> {
+    const entry = [...this.users.entries()].find(([, user]) => user.id === userId);
+    assert.ok(entry);
+    entry[1].role = "admin";
+    entry[1].email = verifiedEmail;
+    return { ...entry[1] };
+  }
+
   async createSession(input: {
     id: string;
     userId: string;
@@ -143,6 +151,7 @@ const config: ServerConfig = {
   databaseUrl: "postgres://unused",
   googleClientIds: ["test-client"],
   googleClientSecret: "",
+  adminEmailAllowlist: ["dk80655@gmail.com"],
   allowedRedirectUris: [],
   frontendOrigins: ["https://study.example"],
   accessTtlSeconds: 900,
@@ -154,7 +163,13 @@ const config: ServerConfig = {
 const fixture = () => {
   const store = new MemoryAuthStore();
   const google = new FakeGoogleVerifier();
-  const auth = new AuthService(store, google, 900, 3600);
+  const auth = new AuthService(
+    store,
+    google,
+    900,
+    3600,
+    config.adminEmailAllowlist,
+  );
   google.identities.set("new-google-id-token", {
     sub: "google-sub-123",
     email: "student@example.com",
@@ -165,6 +180,12 @@ const fixture = () => {
     sub: "google-sub-123",
     email: "updated-student@example.com",
     name: "Updated Name",
+    picture: null,
+  });
+  google.identities.set("authorized-admin-id-token", {
+    sub: "google-admin-sub",
+    email: "DK80655@gmail.com",
+    name: "Study Hub Admin",
     picture: null,
   });
   return { store, google, auth };
@@ -292,12 +313,63 @@ describe("contributor Google authentication", () => {
     assert.equal(response.headers["cache-control"], "no-store");
   });
 
-  it("rejects client-supplied admin role intent", async () => {
+  it("does not grant admin to an email outside the backend allowlist", async () => {
     const { auth, store } = fixture();
     const response = await request(createApp(auth, config))
       .post("/api/v1/auth/google")
       .send({ idToken: "new-google-id-token", accountIntent: "admin" });
-    assert.equal(response.status, 400);
+    assert.equal(response.status, 403);
+    assert.equal(response.body.error.code, "admin_not_authorized");
     assert.equal(store.users.size, 0);
+  });
+
+  it("grants admin only to a verified allowlisted Google email", async () => {
+    const { store, auth } = fixture();
+    const adminSession = await auth.signInWithIdToken(
+      "authorized-admin-id-token",
+      "admin",
+    );
+    assert.equal(adminSession.user.role, "admin");
+    assert.equal(adminSession.user.email, "DK80655@gmail.com");
+    const refreshed = await auth.refresh(adminSession.refreshToken);
+    assert.equal(refreshed.user.role, "admin");
+    assert.equal(
+      (await auth.authenticateAccessToken(refreshed.accessToken)).role,
+      "admin",
+    );
+
+    await assert.rejects(
+      auth.signInWithIdToken("new-google-id-token", "admin"),
+      (error: unknown) =>
+        error instanceof AuthError &&
+        error.status === 403 &&
+        error.code === "admin_not_authorized",
+    );
+    assert.equal(store.users.size, 1);
+  });
+
+  it("authorizes admin APIs only for allowlisted admin sessions", async () => {
+    const { auth } = fixture();
+    const app = createApp(auth, config);
+    const unauthenticated = await request(app).get("/api/v1/admin/test");
+    assert.equal(unauthenticated.status, 401);
+
+    const contributor = await auth.signInWithIdToken(
+      "new-google-id-token",
+      "contributor",
+    );
+    const denied = await request(app)
+      .get("/api/v1/admin/test")
+      .set("Authorization", `Bearer ${contributor.accessToken}`);
+    assert.equal(denied.status, 403);
+
+    const admin = await auth.signInWithIdToken(
+      "authorized-admin-id-token",
+      "admin",
+    );
+    const allowed = await request(app)
+      .get("/api/v1/admin/test")
+      .set("Authorization", `Bearer ${admin.accessToken}`);
+    assert.equal(allowed.status, 404);
   });
 });

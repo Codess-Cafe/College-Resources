@@ -98,9 +98,15 @@ class BackendAuthenticationAdapter
     );
     final session = _decodeJson(response);
     final identity = _identityFromSession(session);
-    if (identity.role != MockRole.contributor) {
+    final expectedRole = switch (accountIntent) {
+      'admin' => MockRole.admin,
+      'contributor' => MockRole.contributor,
+      'user' => MockRole.user,
+      _ => throw const AuthException('Unsupported Google sign-in role.'),
+    };
+    if (identity.role != expectedRole) {
       throw const AuthException(
-        'The server did not authorize contributor access.',
+        'The server did not authorize the requested account role.',
       );
     }
     final refreshToken = session['refreshToken'];

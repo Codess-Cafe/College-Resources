@@ -8,12 +8,14 @@ import 'mock_auth.dart';
 
 Widget buildContributorGoogleButton({
   required MockAuth auth,
+  required String accountIntent,
   required bool enabled,
   required VoidCallback onStarted,
   required VoidCallback onCompleted,
   required ValueChanged<Object> onFailed,
 }) => _WebContributorGoogleButton(
   auth: auth,
+  accountIntent: accountIntent,
   enabled: enabled,
   onStarted: onStarted,
   onCompleted: onCompleted,
@@ -23,6 +25,7 @@ Widget buildContributorGoogleButton({
 class _WebContributorGoogleButton extends StatefulWidget {
   const _WebContributorGoogleButton({
     required this.auth,
+    required this.accountIntent,
     required this.enabled,
     required this.onStarted,
     required this.onCompleted,
@@ -30,6 +33,7 @@ class _WebContributorGoogleButton extends StatefulWidget {
   });
 
   final MockAuth auth;
+  final String accountIntent;
   final bool enabled;
   final VoidCallback onStarted;
   final VoidCallback onCompleted;
@@ -63,7 +67,10 @@ class _WebContributorGoogleButtonState
     }
     widget.onStarted();
     try {
-      await widget.auth.signInWithGoogleAccount(event.user);
+      await widget.auth.signInWithGoogleAccount(
+        event.user,
+        accountIntent: widget.accountIntent,
+      );
       widget.onCompleted();
     } catch (error) {
       widget.onFailed(error);

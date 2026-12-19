@@ -7,7 +7,6 @@ import 'package:codess_study_hub/data/models/contribution.dart';
 import 'package:codess_study_hub/data/models/mock_role.dart';
 import 'package:codess_study_hub/data/repositories/ai_repository.dart';
 import 'package:codess_study_hub/data/repositories/contribution_repository.dart';
-import 'package:codess_study_hub/features/admin/admin_workspace.dart';
 import 'package:codess_study_hub/features/saved/saved_session.dart';
 import 'package:codess_study_hub/features/saved/mock_auth.dart';
 import 'package:codess_study_hub/shared/widgets/student_page.dart';
@@ -99,24 +98,16 @@ class _PdfPicker extends FilePicker {
 }
 
 void main() {
-  testWidgets('homepage demo sign-in opens the administrator workspace', (
+  testWidgets('admin login offers Google instead of demo password fields', (
     tester,
   ) async {
     await _launch(tester, '/', size: const Size(320, 740));
-    final session = tester.state<SavedSessionState>(find.byType(SavedSession));
     await _tap(tester, find.text('Sign in'));
     expect(find.text('Continue as user'), findsOneWidget);
     await _tap(tester, find.text('Admin'));
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Password'),
-      'admin123',
-    );
-    await _tap(tester, find.text('Continue as admin'));
-    expect(session.auth.role, MockRole.admin);
-    expect(find.byType(AdminWorkspace), findsOneWidget);
-    await _tap(tester, find.byTooltip('Sign out administrator').first);
-    expect(session.auth.role, isNull);
-    expect(find.text('Sign in'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('Continue as admin'), findsNothing);
   });
 
   testWidgets('student destinations require the shared demo session', (
@@ -199,11 +190,12 @@ void main() {
     await _tap(tester, account);
     await _tap(tester, find.text('Switch demo role'));
     await _tap(tester, find.text('Admin'));
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Password'),
-      'admin123',
-    );
-    await _tap(tester, find.text('Continue as admin'));
+    expect(find.text('Continue with Google'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    await _tap(tester, find.text('Cancel'));
+    await session.auth.signInAsAdministrator();
+    router.go('/admin');
+    await tester.pumpAndSettle();
     expect(session.auth.role, MockRole.admin);
     expect(session.contributions.pdfBytesForContribution(id), same(pdf));
     expect(

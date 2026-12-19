@@ -20,6 +20,7 @@ export interface ServerConfig {
   databaseUrl: string;
   googleClientIds: string[];
   googleClientSecret: string;
+  adminEmailAllowlist: string[];
   allowedRedirectUris: string[];
   frontendOrigins: string[];
   accessTtlSeconds: number;
@@ -46,6 +47,10 @@ export const loadConfig = (): ServerConfig => {
     databaseUrl: required("DATABASE_URL"),
     googleClientIds,
     googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",
+    adminEmailAllowlist: (process.env.ADMIN_EMAIL_ALLOWLIST ?? "")
+      .split(",")
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean),
     allowedRedirectUris: (process.env.GOOGLE_ALLOWED_REDIRECT_URIS ?? "")
       .split(",")
       .map((uri) => uri.trim())

@@ -452,11 +452,13 @@ paths:
       description: >-
         Accept a Google ID token or the existing authorization-code/PKCE exchange.
         The backend verifies the signature, issuer, audience, expiry and verified
-        email, and identifies the account by Google's stable subject. accountIntent
-        is an onboarding request only; it cannot grant admin permissions. New
-        contributor accounts are created automatically. The response sets an
-        HttpOnly refresh cookie for web clients; native clients request a refresh
-        token in the response and must store it in secure platform storage.
+        email, and identifies the account by Google's stable subject. A requested
+        admin role is granted only when the verified email is in the backend
+        administrator allowlist. Other accounts cannot obtain admin permissions
+        by supplying accountIntent. New contributor accounts are created
+        automatically. The response sets an HttpOnly refresh cookie for web
+        clients; native clients request a refresh token in the response and must
+        store it in secure platform storage.
       x-phase: MVP
       operationId: post_auth_google
       security: []
@@ -2037,8 +2039,11 @@ components:
           enum:
           - user
           - contributor
+          - admin
           default: user
-          description: Signup intent only; authorization is resolved from the database.
+          description: >-
+            Requests an account role. Admin is granted only when the backend-verified
+            Google email is on the backend administrator allowlist.
       oneOf:
       - required:
         - idToken

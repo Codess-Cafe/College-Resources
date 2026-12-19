@@ -4,6 +4,7 @@ import 'mock_auth.dart';
 
 Widget buildContributorGoogleButton({
   required MockAuth auth,
+  required String accountIntent,
   required bool enabled,
   required VoidCallback onStarted,
   required VoidCallback onCompleted,
@@ -17,7 +18,10 @@ Widget buildContributorGoogleButton({
             onStarted();
             try {
               final idToken = await auth.requestGoogleIdToken();
-              await auth.signInWithGoogleIdToken(idToken);
+              await auth.signInWithGoogleIdToken(
+                idToken,
+                accountIntent: accountIntent,
+              );
               onCompleted();
             } catch (error) {
               onFailed(error);
