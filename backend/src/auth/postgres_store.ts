@@ -114,6 +114,21 @@ export class PostgresAuthStore implements AuthStore {
     return mapUser(result.rows[0]);
   }
 
+  async setAdminRole(
+    userId: string,
+    verifiedEmail: string,
+  ): Promise<StoredUser> {
+    const result = await this.pool.query<UserRow>(
+      `UPDATE users SET role = 'admin', email = $2, updated_at = now()
+       WHERE id = $1
+       RETURNING id, email, display_name, avatar_url,
+                 institution_id, role, status`,
+      [userId, verifiedEmail],
+    );
+    if (!result.rows[0]) throw new Error("User no longer exists.");
+    return mapUser(result.rows[0]);
+  }
+
   async createSession(input: {
     id: string;
     userId: string;

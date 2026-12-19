@@ -218,13 +218,21 @@ class MockAuth extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> signInWithGoogleIdToken(String idToken) async {
+  Future<void> signInWithGoogleIdToken(
+    String idToken, {
+    String accountIntent = 'contributor',
+  }) async {
     final identity = await _authentication.authenticateGoogle(
       idToken: idToken,
-      accountIntent: 'contributor',
+      accountIntent: accountIntent,
     );
-    if (identity.role != MockRole.contributor) {
-      throw const AuthException('This Google account is not a contributor.');
+    final expectedRole = switch (accountIntent) {
+      'admin' => MockRole.admin,
+      'contributor' => MockRole.contributor,
+      _ => throw const AuthException('Unsupported Google sign-in role.'),
+    };
+    if (identity.role != expectedRole) {
+      throw AuthException('This Google account is not a ${expectedRole.name}.');
     }
     if (!DateTime.now().isBefore(identity.expiresAt)) {
       throw const AuthException('The session has expired.');
@@ -232,12 +240,15 @@ class MockAuth extends ChangeNotifier {
     _applyIdentity(identity);
   }
 
-  Future<void> signInWithGoogleAccount(GoogleSignInAccount account) async {
+  Future<void> signInWithGoogleAccount(
+    GoogleSignInAccount account, {
+    String accountIntent = 'contributor',
+  }) async {
     if (_authentication is! GoogleIdTokenAuthenticationAdapter) {
       throw const AuthException('Google authentication is not configured.');
     }
     final idToken = await _authentication.authenticateGoogleAccount(account);
-    await signInWithGoogleIdToken(idToken);
+    await signInWithGoogleIdToken(idToken, accountIntent: accountIntent);
   }
 
   Future<String> requestGoogleIdToken() async {
@@ -359,34 +370,18 @@ class _LoginDialog extends StatefulWidget {
 
 class _LoginDialogState extends State<_LoginDialog> {
   MockRole _role = MockRole.user;
-  final _identifier = TextEditingController(text: 'admin');
-  final _password = TextEditingController();
   bool _working = false;
   String _errorText = '';
 
-  @override
-  void dispose() {
-    _identifier.dispose();
-    _password.dispose();
-    super.dispose();
-  }
-
-  Future<void> _continue() async {
-    if (_role == MockRole.contributor) return;
+  Future<void> _continueAsUser() async {
+    if (_role != MockRole.user) return;
     setState(() {
       _working = true;
       _errorText = '';
     });
     try {
-      switch (_role) {
-        case MockRole.admin:
-          await widget.auth.signInAsAdministrator(_password.text);
-        case MockRole.contributor:
-          return;
-        case MockRole.user:
-          await widget.auth.signInAsUser();
-      }
-      if (mounted) Navigator.of(context).pop(_role);
+      await widget.auth.signInAsUser();
+      if (mounted) Navigator.of(context).pop(MockRole.user);
     } catch (error) {
       if (mounted) {
         setState(() {
@@ -409,7 +404,7 @@ class _LoginDialogState extends State<_LoginDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Students can browse without an account. Contributor access uses Google sign-in.',
+            'Students can browse without an account. Contributors and administrators sign in with Google.',
           ),
           const SizedBox(height: 16),
           Wrap(
@@ -432,27 +427,23 @@ class _LoginDialogState extends State<_LoginDialog> {
                       : (_) => setState(() {
                           _role = role;
                           _errorText = '';
-                          if (role == MockRole.admin) {
-                            _identifier.text = 'admin';
-                          } else if (role == MockRole.contributor) {
-                            _identifier.text = 'contributor';
-                          }
                         }),
                 ),
             ],
           ),
           if (_role != MockRole.user) ...[
             const SizedBox(height: 12),
-            if (_role == MockRole.contributor)
+            if (_role != MockRole.user)
               ContributorGoogleButton(
                 auth: widget.auth,
+                accountIntent: _role.name,
                 enabled: !_working,
                 onStarted: () => setState(() {
                   _working = true;
                   _errorText = '';
                 }),
                 onCompleted: () {
-                  if (mounted) Navigator.of(context).pop(MockRole.contributor);
+                  if (mounted) Navigator.of(context).pop(_role);
                 },
                 onFailed: (error) {
                   if (mounted) {
@@ -464,22 +455,7 @@ class _LoginDialogState extends State<_LoginDialog> {
                     });
                   }
                 },
-              )
-            else ...[
-              TextField(
-                controller: _identifier,
-                enabled: !_working,
-                decoration: const InputDecoration(labelText: 'Username'),
               ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _password,
-                enabled: !_working,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: 'Password'),
-                onSubmitted: (_) => _continue(),
-              ),
-            ],
           ],
           if (_errorText.isNotEmpty) ...[
             const SizedBox(height: 12),
@@ -492,14 +468,10 @@ class _LoginDialogState extends State<_LoginDialog> {
           onPressed: _working ? null : () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        if (_role != MockRole.contributor)
+        if (_role == MockRole.user)
           FilledButton(
-            onPressed: _working ? null : _continue,
-            child: Text(switch (_role) {
-              MockRole.user => 'Continue as user',
-              MockRole.contributor => 'Continue as contributor',
-              MockRole.admin => 'Continue as admin',
-            }),
+            onPressed: _working ? null : _continueAsUser,
+            child: const Text('Continue as user'),
           ),
       ],
     ),
@@ -533,7 +505,7 @@ class AuthLoginScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 12),
                     const Text(
-                      'Students can browse without an account. Contributor access uses Google sign-in.',
+                      'Students can browse without an account. Contributors and administrators sign in with Google.',
                     ),
                     const SizedBox(height: 20),
                     SizedBox(

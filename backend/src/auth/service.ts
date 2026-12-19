@@ -25,6 +25,7 @@ export class AuthService {
     private readonly google: GoogleIdentityVerifier,
     private readonly accessTtlSeconds: number,
     private readonly refreshTtlSeconds: number,
+    private readonly adminEmailAllowlist: string[],
   ) {}
 
   async signInWithIdToken(
@@ -59,7 +60,10 @@ export class AuthService {
     if (!user || user.status !== "active") {
       throw invalidSession();
     }
-    if (user.role === "admin") {
+    if (
+      user.role === "admin" &&
+      !this.isAdminEmailAllowed(user.email)
+    ) {
       await this.store.revokeSession(hashToken(nextRefreshToken));
       throw invalidSession();
     }
@@ -74,7 +78,11 @@ export class AuthService {
   async authenticateAccessToken(accessToken: string): Promise<AuthUser> {
     if (!accessToken || accessToken.length < 32) throw invalidSession();
     const user = await this.store.findUserByAccessTokenHash(hashToken(accessToken));
-    if (!user || user.status !== "active" || user.role === "admin") {
+    if (
+      !user ||
+      user.status !== "active" ||
+      (user.role === "admin" && !this.isAdminEmailAllowed(user.email))
+    ) {
       throw invalidSession();
     }
     return publicUser(user);
@@ -90,6 +98,14 @@ export class AuthService {
     identity: GoogleIdentity,
     intent: AccountIntent,
   ): Promise<IssuedSession> {
+    if (intent === "admin" && !this.isAdminEmailAllowed(identity.email)) {
+      throw new AuthError(
+        403,
+        "admin_not_authorized",
+        "This Google account is not authorized for administrator access.",
+      );
+    }
+
     let user = await this.store.findUserByGoogleSub(identity.sub);
     if (!user) {
       try {
@@ -97,23 +113,20 @@ export class AuthService {
       } catch (error) {
         const racedUser = await this.store.findUserByGoogleSub(identity.sub);
         if (!racedUser) throw error;
-        user =
-          intent === "contributor" && racedUser.role === "user"
-            ? await this.store.setContributorRole(racedUser.id)
-            : racedUser;
+        user = await this.applyRequestedRole(racedUser, identity, intent);
       }
-    } else if (intent === "contributor" && user.role === "user") {
-      user = await this.store.setContributorRole(user.id);
+    } else {
+      user = await this.applyRequestedRole(user, identity, intent);
     }
 
     if (user.status !== "active") {
       throw new AuthError(403, "account_disabled", "This account is disabled.");
     }
-    if (user.role === "admin") {
+    if (user.role === "admin" && intent !== "admin") {
       throw new AuthError(
         403,
-        "admin_auth_out_of_scope",
-        "Administrator sign-in is not enabled by this authentication flow.",
+        "admin_sign_in_required",
+        "This account must use administrator sign-in.",
       );
     }
 
@@ -139,5 +152,24 @@ export class AuthService {
 
   private accessExpiry(): Date {
     return new Date(Date.now() + this.accessTtlSeconds * 1000);
+  }
+
+  private async applyRequestedRole(
+    user: StoredUser,
+    identity: GoogleIdentity,
+    intent: AccountIntent,
+  ): Promise<StoredUser> {
+    if (intent === "admin") {
+      return this.store.setAdminRole(user.id, identity.email);
+    }
+    if (intent === "contributor" && user.role === "user") {
+      return this.store.setContributorRole(user.id);
+    }
+    return user;
+  }
+
+  private isAdminEmailAllowed(email: string): boolean {
+    const normalizedEmail = email.trim().toLowerCase();
+    return this.adminEmailAllowlist.includes(normalizedEmail);
   }
 }

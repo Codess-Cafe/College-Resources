@@ -17,6 +17,7 @@ const auth = new AuthService(
   google,
   config.accessTtlSeconds,
   config.refreshTtlSeconds,
+  config.adminEmailAllowlist,
 );
 const app = createApp(auth, config);
 

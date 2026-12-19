@@ -9,6 +9,7 @@ class ContributorGoogleButton extends StatelessWidget {
   const ContributorGoogleButton({
     super.key,
     required this.auth,
+    this.accountIntent = 'contributor',
     required this.enabled,
     required this.onStarted,
     required this.onCompleted,
@@ -16,6 +17,7 @@ class ContributorGoogleButton extends StatelessWidget {
   });
 
   final MockAuth auth;
+  final String accountIntent;
   final bool enabled;
   final VoidCallback onStarted;
   final VoidCallback onCompleted;
@@ -24,6 +26,7 @@ class ContributorGoogleButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => platform.buildContributorGoogleButton(
     auth: auth,
+    accountIntent: accountIntent,
     enabled: enabled,
     onStarted: onStarted,
     onCompleted: onCompleted,

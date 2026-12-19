@@ -22,6 +22,7 @@ const isString = (value: unknown): value is string =>
 const accountIntent = (value: unknown): AccountIntent => {
   if (value === undefined || value === "user") return "user";
   if (value === "contributor") return "contributor";
+  if (value === "admin") return "admin";
   throw new AuthError(400, "invalid_account_intent", "Unsupported account intent.");
 };
 
@@ -157,6 +158,24 @@ export const createAuthRouter = (
       if (!token) throw invalidSession();
       response.setHeader("Cache-Control", "no-store");
       response.status(200).json(await service.authenticateAccessToken(token));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.use("/admin", async (request, _response, next) => {
+    try {
+      const token = bearerToken(request);
+      if (!token) throw invalidSession();
+      const user = await service.authenticateAccessToken(token);
+      if (user.role !== "admin") {
+        throw new AuthError(
+          403,
+          "admin_required",
+          "Administrator access is required.",
+        );
+      }
+      next();
     } catch (error) {
       next(error);
     }
