@@ -68,13 +68,29 @@ class SearchScreen extends StatelessWidget {
             children: [
               Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: () => context.go('/'),
-                  icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                  label: Text(
-                    browseMode ? 'Back' : 'Back to discovery',
-                  ),
-                ),
+                child: browseMode
+                    ? Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          TextButton(
+                            onPressed: () => context.go('/'),
+                            child: const Text('Home'),
+                          ),
+                          const Icon(Icons.chevron_right_rounded, size: 15),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            child: Text(
+                              'Sem $semester',
+                              style: const TextStyle(color: AppColors.muted),
+                            ),
+                          ),
+                        ],
+                      )
+                    : TextButton.icon(
+                        onPressed: () => context.go('/'),
+                        icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                        label: const Text('Back to discovery'),
+                      ),
               ),
               const SizedBox(height: 20),
               Semantics(

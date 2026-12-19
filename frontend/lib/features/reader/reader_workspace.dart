@@ -18,6 +18,7 @@ import 'pdf_thumbnails.dart';
 import 'reader_path.dart';
 import 'reader_resources.dart';
 import '../saved/saved_session.dart';
+import '../search/screens/search_screen.dart';
 
 class ReaderWorkspace extends StatefulWidget {
   const ReaderWorkspace({
@@ -432,6 +433,17 @@ class _ReaderWorkspaceState extends State<ReaderWorkspace> {
     child: Row(
       children: [
         TextButton(onPressed: () => context.go('/'), child: const Text('Home')),
+        const Icon(Icons.chevron_right_rounded, size: 15),
+        TextButton(
+          onPressed: () => context.go(
+            browsePath(
+              widget.offering.institution,
+              widget.offering.branch,
+              widget.offering.semester,
+            ),
+          ),
+          child: Text('Sem ${widget.offering.semester}'),
+        ),
         const Icon(Icons.chevron_right_rounded, size: 15),
         TextButton(
           onPressed: () => context.go(_subjectPath),

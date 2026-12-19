@@ -37,10 +37,15 @@ class _AppShellState extends State<AppShell> {
     if (widget.path != '/') _silkAvailable = false;
   }
 
-  /// The subject list and the subject page already know the college, so the
-  /// header search is not needed there.
+  /// Pages that already know the college, or are not about subjects, have no
+  /// header search.
   bool get _hidesSearch =>
-      widget.path == '/search' || widget.path.startsWith('/subjects/');
+      widget.path == '/search' ||
+      widget.path.startsWith('/subjects/') ||
+      widget.path.startsWith('/reader/') ||
+      widget.path == '/contributions' ||
+      widget.path == '/saved' ||
+      widget.path == '/profile';
 
   @override
   Widget build(BuildContext context) {

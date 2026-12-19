@@ -7,6 +7,7 @@ import '../../data/repositories/ai_repository.dart';
 import '../../data/repositories/resource_repository.dart';
 import '../../shared/widgets/student_page.dart';
 import '../contributions/academic_selection.dart';
+import '../saved/saved_session.dart';
 
 class AIContextDialog extends StatefulWidget {
   const AIContextDialog({super.key, required this.initial});
@@ -27,6 +28,17 @@ class _AIContextDialogState extends State<AIContextDialog> {
   @override
   Widget build(BuildContext context) {
     final course = _course;
+    // When the student already picked a college, branch and semester on the
+    // site, only the course of that semester is asked for.
+    final remembered = SavedSession.maybeOf(context)?.academicContext;
+    final semesterCourses =
+        remembered != null && remembered.isSet && remembered.semester != null
+        ? const AcademicRepository().browseOfferings(
+            remembered.institution!,
+            remembered.branch!,
+            remembered.semester!,
+          )
+        : null;
     final resources = [
       if (course != null)
         for (final type in AcademicResourceType.values)
@@ -43,17 +55,41 @@ class _AIContextDialogState extends State<AIContextDialog> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            AcademicSelection(
-              initialCourse: course,
-              required: false,
-              singleColumn: true,
-              onCourse: (value) => setState(() {
-                _course = value;
-                _unit = null;
-                _fileId = null;
-                _page = null;
-              }),
-            ),
+            if (semesterCourses != null) ...[
+              Text(
+                remembered!.label,
+                style: const TextStyle(color: Color(0xff969696), fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              StudySelect(
+                label: 'Course',
+                value: semesterCourses.any((item) => item.id == course?.id)
+                    ? course!.id
+                    : '',
+                options: {
+                  '': 'Any course',
+                  for (final item in semesterCourses)
+                    item.id: '${item.subject.title} (${item.subject.code})',
+                },
+                onChanged: (value) => setState(() {
+                  _course = const AcademicRepository().offeringById(value);
+                  _unit = null;
+                  _fileId = null;
+                  _page = null;
+                }),
+              ),
+            ] else
+              AcademicSelection(
+                initialCourse: course,
+                required: false,
+                singleColumn: true,
+                onCourse: (value) => setState(() {
+                  _course = value;
+                  _unit = null;
+                  _fileId = null;
+                  _page = null;
+                }),
+              ),
             if (course != null) ...[
               const SizedBox(height: 16),
               StudySelect(

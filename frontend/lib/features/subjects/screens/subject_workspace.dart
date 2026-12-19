@@ -92,7 +92,12 @@ class _SubjectWorkspaceState extends State<SubjectWorkspace> {
                   Wrap(
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      TextButton.icon(
+                      TextButton(
+                        onPressed: () => context.go('/'),
+                        child: const Text('Home'),
+                      ),
+                      const Icon(Icons.chevron_right_rounded, size: 15),
+                      TextButton(
                         onPressed: () => context.go(
                           browsePath(
                             offering.institution,
@@ -100,8 +105,7 @@ class _SubjectWorkspaceState extends State<SubjectWorkspace> {
                             offering.semester,
                           ),
                         ),
-                        icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                        label: Text('Semester ${offering.semester} subjects'),
+                        child: Text('Sem ${offering.semester}'),
                       ),
                       const Icon(Icons.chevron_right_rounded, size: 15),
                       Padding(
