@@ -134,6 +134,22 @@ class MockAuth extends ChangeNotifier {
   bool get isExpired =>
       _expiresAt != null && !DateTime.now().isBefore(_expiresAt!);
 
+  Future<Object?> requestAdminApi(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+  }) async {
+    if (_role != MockRole.admin) {
+      throw const AuthException('Administrator access is required.');
+    }
+    if (_authentication case final AdminApiAdapter adapter) {
+      return adapter.requestAdminApi(method, path, body: body);
+    }
+    throw const AuthException(
+      'Institute management requires a backend administrator session.',
+    );
+  }
+
   Future<void> restore() async {
     await _preferences;
     try {
@@ -345,6 +361,14 @@ abstract interface class GoogleIdTokenAuthenticationAdapter
   Future<void> initializeGoogleSignIn();
   Future<String> requestGoogleIdToken();
   Future<String> authenticateGoogleAccount(GoogleSignInAccount account);
+}
+
+abstract interface class AdminApiAdapter {
+  Future<Object?> requestAdminApi(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+  });
 }
 
 /// Returns true when the caller resumes a student-facing action.

@@ -993,6 +993,52 @@ paths:
                   - published
                   - unpublished
   /admin/institutions:
+    get:
+      tags:
+      - Administration
+      summary: List institutes
+      description: Administrator role required. Includes active and inactive institutes.
+      x-phase: MVP
+      operationId: get_admin_institutions
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: search
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 100
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - name: pageSize
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: Paginated institute results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstitutionPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
     post:
       tags:
       - Administration
@@ -1008,11 +1054,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required:
-                - id
-                properties:
-                  id: *id001
+                $ref: '#/components/schemas/Institution'
         '400':
           $ref: '#/components/responses/BadRequest'
         '429':
@@ -1030,6 +1072,35 @@ paths:
             schema:
               $ref: '#/components/schemas/InstitutionInput'
   /admin/institutions/{id}:
+    get:
+      tags:
+      - Administration
+      summary: Get institute details
+      description: Administrator role required.
+      x-phase: MVP
+      operationId: get_admin_institutions_id
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: Institute details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Institution'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
     patch:
       tags:
       - Administration
@@ -1040,8 +1111,12 @@ paths:
       security:
       - bearerAuth: []
       responses:
-        '204':
-          description: Successful response
+        '200':
+          description: Updated institute
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Institution'
         '400':
           $ref: '#/components/responses/BadRequest'
         '429':
@@ -1064,18 +1139,50 @@ paths:
         content:
           application/json:
             schema:
+              $ref: '#/components/schemas/InstitutionUpdateInput'
+  /admin/institutions/{id}/status:
+    patch:
+      tags:
+      - Administration
+      summary: Activate or deactivate an institute
+      description: Administrator role required. Deactivation is soft and preserves linked records.
+      x-phase: MVP
+      operationId: patch_admin_institutions_id_status
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
               type: object
-              minProperties: 1
-              properties: &id006
-                name:
-                  type: string
-                shortName:
-                  type: string
-                slug:
-                  type: string
-                websiteUrl:
-                  type: string
-                  format: uri
+              required:
+              - isActive
+              properties:
+                isActive:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated institute status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Institution'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
   /admin/programmes:
     post:
       tags:
@@ -1732,11 +1839,47 @@ components:
           example: DTU
         slug:
           type: string
+        websiteUrl:
+          type: string
+          format: uri
+        isActive:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
       required:
       - id
       - name
       - shortName
       - slug
+      - websiteUrl
+      - isActive
+      - createdAt
+      - updatedAt
+    InstitutionPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Institution'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+      required:
+      - items
+      - total
+      - page
+      - pageSize
     Programme:
       type: object
       properties:
@@ -2255,12 +2398,31 @@ components:
       - status
     InstitutionInput:
       type: object
-      properties: *id006
+      properties: &id006
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        shortName:
+          type: string
+          minLength: 1
+          maxLength: 60
+        slug:
+          type: string
+          pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+          maxLength: 120
+        websiteUrl:
+          type: string
+          format: uri
       required:
       - name
       - shortName
       - slug
       - websiteUrl
+    InstitutionUpdateInput:
+      type: object
+      minProperties: 1
+      properties: *id006
     ProgrammeInput:
       type: object
       properties: *id007

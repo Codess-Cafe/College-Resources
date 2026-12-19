@@ -12,7 +12,46 @@ import 'package:codess_study_hub/data/models/mock_role.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _AdminGoogleAuthenticationAdapter
+    implements GoogleIdTokenAuthenticationAdapter {
+  @override
+  Future<void> initializeGoogleSignIn() async {}
+
+  @override
+  Future<String> requestGoogleIdToken() async => 'test-google-token';
+
+  @override
+  Future<String> authenticateGoogleAccount(GoogleSignInAccount account) async =>
+      'test-google-token';
+
+  @override
+  Future<AuthenticatedIdentity> authenticateGoogle({
+    required String idToken,
+    required String accountIntent,
+  }) async => AuthenticatedIdentity(
+    id: 'test-admin',
+    role: MockRole.admin,
+    expiresAt: DateTime.now().add(const Duration(minutes: 15)),
+  );
+
+  @override
+  Future<AuthenticatedIdentity> authenticate({
+    required String identifier,
+    required String password,
+  }) async => throw const AuthException('Password login is disabled.');
+
+  @override
+  Future<AuthenticatedIdentity?> refresh() async => null;
+
+  @override
+  Future<void> logout() async {}
+
+  @override
+  Future<void> dispose() async {}
+}
 
 class _ExpiredAuthenticationAdapter implements AuthenticationAdapter {
   const _ExpiredAuthenticationAdapter();
@@ -363,7 +402,10 @@ void main() {
     'admin route requires explicit sign-in and fits a mobile viewport',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
-      final auth = MockAuth(SharedPreferences.getInstance());
+      final auth = MockAuth(
+        SharedPreferences.getInstance(),
+        authentication: _AdminGoogleAuthenticationAdapter(),
+      );
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(390, 780);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -384,16 +426,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Admin'));
       await tester.pumpAndSettle();
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Password'),
-        'admin123',
-      );
-      await tester.tap(find.text('Continue as admin'));
+      await tester.tap(find.text('Continue with Google'));
       await tester.pumpAndSettle();
-      expect(
-        find.text('Functional mock prototype · local device state only'),
-        findsOneWidget,
-      );
       expect(find.text('Overview'), findsWidgets);
       await tester.tap(find.widgetWithText(ChoiceChip, 'Contributions'));
       await tester.pumpAndSettle();

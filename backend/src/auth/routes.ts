@@ -163,23 +163,5 @@ export const createAuthRouter = (
     }
   });
 
-  router.use("/admin", async (request, _response, next) => {
-    try {
-      const token = bearerToken(request);
-      if (!token) throw invalidSession();
-      const user = await service.authenticateAccessToken(token);
-      if (user.role !== "admin") {
-        throw new AuthError(
-          403,
-          "admin_required",
-          "Administrator access is required.",
-        );
-      }
-      next();
-    } catch (error) {
-      next(error);
-    }
-  });
-
   return router;
 };

@@ -3,12 +3,17 @@ import cors from "cors";
 import express, { type ErrorRequestHandler } from "express";
 import type { ServerConfig } from "./config.js";
 import { AuthError } from "./auth/errors.js";
+import { requireAdmin } from "./auth/admin_authorization.js";
 import { createAuthRouter } from "./auth/routes.js";
 import { AuthService } from "./auth/service.js";
+import { createInstitutionRouter } from "./institutions/routes.js";
+import { InstitutionService } from "./institutions/service.js";
+import type { InstitutionStore } from "./institutions/types.js";
 
 export const createApp = (
   service: AuthService,
   config: ServerConfig,
+  institutionStore: InstitutionStore,
 ) => {
   const app = express();
   app.disable("x-powered-by");
@@ -42,7 +47,12 @@ export const createApp = (
   app.use(express.json({ limit: "16kb" }));
   app.use(cookieParser());
   app.get("/health", (_request, response) => response.status(200).json({ status: "ok" }));
+  app.use("/api/v1/admin", requireAdmin(service));
   app.use("/api/v1", createAuthRouter(service, config));
+  app.use(
+    "/api/v1",
+    createInstitutionRouter(new InstitutionService(institutionStore)),
+  );
   app.use((_request, response) =>
     response.status(404).json({ error: { code: "not_found", message: "Not found." } }),
   );
