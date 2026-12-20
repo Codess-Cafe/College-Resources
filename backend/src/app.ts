@@ -13,12 +13,15 @@ import { requireContributor } from "./auth/admin_authorization.js";
 import { createInstitutionAccessRouter } from "./institution_access/routes.js";
 import { InstitutionAccessService } from "./institution_access/service.js";
 import type { InstitutionAccessStore } from "./institution_access/types.js";
+import { createContributionRouter } from "./contributions/routes.js";
+import type { ContributionService } from "./contributions/service.js";
 
 export const createApp = (
   service: AuthService,
   config: ServerConfig,
   institutionStore: InstitutionStore,
   institutionAccessStore: InstitutionAccessStore,
+  contributionService?: ContributionService,
 ) => {
   const app = express();
   app.disable("x-powered-by");
@@ -65,6 +68,12 @@ export const createApp = (
       new InstitutionAccessService(institutionAccessStore),
     ),
   );
+  if (contributionService) {
+    app.use(
+      "/api/v1",
+      createContributionRouter(service, contributionService),
+    );
+  }
   app.use((_request, response) =>
     response.status(404).json({ error: { code: "not_found", message: "Not found." } }),
   );

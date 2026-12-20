@@ -9,6 +9,7 @@ import '../../core/theme/app_colors.dart';
 import '../../data/models/academic_resource.dart';
 import '../../data/models/contribution.dart';
 import '../../data/models/subject_offering.dart';
+import '../saved/mock_auth.dart';
 import '../../shared/widgets/student_page.dart';
 import '../saved/saved_session.dart';
 import 'academic_selection.dart';
@@ -179,8 +180,17 @@ class _ContributionFormState extends State<_ContributionForm> {
       if (ticket == null || !ticket.expiresAt.isAfter(DateTime.now())) {
         ticket = await repository.createUpload(file.request);
         if (!mounted) return;
-        setState(() => _progress = 'Simulating PDF upload…');
-        await repository.uploadPdf(ticket, Stream.value(file.bytes));
+        setState(() => _progress = 'Uploading PDF: 0%');
+        await repository.uploadPdf(
+          ticket,
+          _fileChunks(file.bytes),
+          onProgress: (sent, total) {
+            if (mounted) {
+              final percent = total == 0 ? 0 : (sent * 100 ~/ total);
+              setState(() => _progress = 'Uploading PDF: $percent%');
+            }
+          },
+        );
         _uploadedTicket = ticket;
       }
       if (!mounted) return;
@@ -209,11 +219,21 @@ class _ContributionFormState extends State<_ContributionForm> {
         setState(
           () => _error = error is FormatException
               ? error.message
+              : error is AuthException
+              ? error.message
               : 'Could not submit the resource. Please try again.',
         );
       }
     } finally {
       if (mounted) setState(() => _progress = null);
+    }
+  }
+
+  Stream<List<int>> _fileChunks(Uint8List bytes) async* {
+    const chunkSize = 64 * 1024;
+    for (var offset = 0; offset < bytes.length; offset += chunkSize) {
+      final end = (offset + chunkSize).clamp(0, bytes.length);
+      yield bytes.sublist(offset, end);
     }
   }
 

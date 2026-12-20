@@ -122,7 +122,7 @@ class ContributionEntry {
   };
 
   factory ContributionEntry.fromJson(Map<String, dynamic> json) {
-    final exam = json['exam'] as Map<String, dynamic>?;
+    final exam = (json['examDetails'] ?? json['exam']) as Map<String, dynamic>?;
     final sourceUrl = json['sourceUrl'] as String?;
     return ContributionEntry(
       contribution: Contribution(

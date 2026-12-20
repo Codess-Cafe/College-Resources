@@ -240,7 +240,7 @@ void main() {
     await tester.ensureVisible(submit);
     await tester.tap(submit);
     await tester.pump();
-    expect(find.text('Simulating PDF upload…'), findsOneWidget);
+    expect(find.text('Uploading PDF: 100%'), findsOneWidget);
     expect(submit, findsNothing);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();

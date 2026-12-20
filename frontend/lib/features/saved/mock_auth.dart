@@ -8,8 +8,9 @@ import '../../data/models/mock_role.dart';
 export 'login_dialog.dart' show showMockLogin;
 
 class AuthException implements Exception {
-  const AuthException(this.message);
+  const AuthException(this.message, {this.statusCode});
   final String message;
+  final int? statusCode;
   @override
   String toString() => message;
 }
@@ -133,6 +134,7 @@ class MockAuth extends ChangeNotifier {
   bool get initialized => _initialized;
   String? get authError => _authError;
   bool get isAuthenticated => _identity != null || _role == MockRole.user;
+  bool get hasStudentApi => _authentication is StudentContributionApiAdapter;
   Set<String> get assignedInstitutes =>
       Set<String>.unmodifiable(_assignedInstitutes);
   bool get isExpired =>
@@ -172,6 +174,41 @@ class MockAuth extends ChangeNotifier {
     throw const AuthException(
       'Institute access requests require a backend contributor session.',
     );
+  }
+
+  Future<Object?> requestStudentApi(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+  }) async {
+    if (_role != MockRole.user) {
+      throw const AuthException('Student access is required.');
+    }
+    if (_authentication case final StudentContributionApiAdapter adapter) {
+      return adapter.requestStudentApi(method, path, body: body);
+    }
+    throw const AuthException('A backend student session is required.');
+  }
+
+  Future<void> uploadStudentFile(
+    Uri uploadUrl,
+    Stream<List<int>> bytes, {
+    required int contentLength,
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    if (_role != MockRole.user) {
+      throw const AuthException('Student access is required.');
+    }
+    if (_authentication case final StudentContributionApiAdapter adapter) {
+      await adapter.uploadStudentFile(
+        uploadUrl,
+        bytes,
+        contentLength: contentLength,
+        onProgress: onProgress,
+      );
+      return;
+    }
+    throw const AuthException('A backend student session is required.');
   }
 
   Future<void>? _restoring;
@@ -422,5 +459,20 @@ abstract interface class AdminApiAdapter {
     String method,
     String path, {
     Map<String, Object?>? body,
+  });
+}
+
+abstract interface class StudentContributionApiAdapter {
+  Future<Object?> requestStudentApi(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+  });
+
+  Future<void> uploadStudentFile(
+    Uri uploadUrl,
+    Stream<List<int>> bytes, {
+    required int contentLength,
+    void Function(int sent, int total)? onProgress,
   });
 }

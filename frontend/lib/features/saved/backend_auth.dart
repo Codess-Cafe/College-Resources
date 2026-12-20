@@ -16,7 +16,10 @@ const _defaultApiBaseUrl = String.fromEnvironment(
 const _googleServerClientId = String.fromEnvironment('GOOGLE_SERVER_CLIENT_ID');
 
 class BackendAuthenticationAdapter
-    implements GoogleIdTokenAuthenticationAdapter, AdminApiAdapter {
+    implements
+        GoogleIdTokenAuthenticationAdapter,
+        AdminApiAdapter,
+        StudentContributionApiAdapter {
   BackendAuthenticationAdapter({
     http.Client? client,
     AuthTokenStore? tokenStore,
@@ -171,6 +174,8 @@ class BackendAuthenticationAdapter
         path.startsWith('/admin/institution-access/') ||
         path.startsWith('/admin/contributors') ||
         path.startsWith('/admin/contributor-institution-assignments/') ||
+        path == '/admin/contributions' ||
+        path.startsWith('/admin/contributions/') ||
         path.startsWith('/contributor/institution-access/');
     if (!supportedPath) {
       throw const AuthException('Unsupported authenticated API path.');
@@ -181,6 +186,92 @@ class BackendAuthenticationAdapter
       return jsonDecode(response.body);
     } on FormatException {
       throw const AuthException('The administrator API returned invalid JSON.');
+    }
+  }
+
+  @override
+  Future<Object?> requestStudentApi(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+  }) async {
+    final supportedPath =
+        path == '/uploads' ||
+        path == '/contributions' ||
+        path == '/me/contributions' ||
+        path.startsWith('/me/contributions/');
+    if (!supportedPath) {
+      throw const AuthException('Unsupported student API path.');
+    }
+    final response = await _send(method, path, body: body);
+    if (response.body.isEmpty) return null;
+    try {
+      return jsonDecode(response.body);
+    } on FormatException {
+      throw const AuthException('The student API returned invalid JSON.');
+    }
+  }
+
+  @override
+  Future<void> uploadStudentFile(
+    Uri uploadUrl,
+    Stream<List<int>> bytes, {
+    required int contentLength,
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    final apiUri = Uri.parse('$_apiBaseUrl/');
+    final uri = uploadUrl.isAbsolute
+        ? uploadUrl
+        : apiUri.resolve(uploadUrl.toString());
+    if (uri.origin != apiUri.origin || uri.scheme != apiUri.scheme) {
+      throw const AuthException('The upload URL is not on the configured API.');
+    }
+    if (uri.scheme != 'https' &&
+        uri.host != 'localhost' &&
+        uri.host != '127.0.0.1') {
+      throw const AuthException(
+        'PDF uploads require HTTPS outside local development.',
+      );
+    }
+    final request = http.StreamedRequest('PUT', uri)
+      ..headers['content-type'] = 'application/pdf'
+      ..headers['authorization'] = 'Bearer $_accessToken'
+      ..contentLength = contentLength;
+    if (!kIsWeb) request.headers['x-auth-transport'] = 'native';
+    final responseFuture = _client
+        .send(request)
+        .timeout(const Duration(minutes: 5));
+    var sent = 0;
+    try {
+      await for (final chunk in bytes) {
+        if (sent + chunk.length > contentLength) {
+          throw const AuthException(
+            'The uploaded byte count exceeds the selected PDF size.',
+          );
+        }
+        request.sink.add(chunk);
+        sent += chunk.length;
+        onProgress?.call(sent, contentLength);
+      }
+      if (sent != contentLength) {
+        throw const AuthException(
+          'The uploaded byte count does not match the selected PDF.',
+        );
+      }
+    } catch (error, stackTrace) {
+      request.sink.addError(error, stackTrace);
+      await request.sink.close();
+      try {
+        await responseFuture;
+      } catch (_) {
+        // The original upload error is more useful than the request cancellation.
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+    await request.sink.close();
+    final response = await http.Response.fromStream(await responseFuture);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw _apiError(response, 'PDF upload failed.');
     }
   }
 
@@ -234,7 +325,23 @@ class BackendAuthenticationAdapter
     } on FormatException {
       // Keep a useful generic message for non-JSON server errors.
     }
-    throw AuthException(message);
+    throw AuthException(message, statusCode: response.statusCode);
+  }
+
+  AuthException _apiError(http.Response response, String fallback) {
+    var message = fallback;
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic> &&
+          decoded['error'] is Map<String, dynamic>) {
+        message =
+            (decoded['error'] as Map<String, dynamic>)['message'] as String? ??
+            message;
+      }
+    } on FormatException {
+      // Keep a useful generic message for non-JSON API errors.
+    }
+    return AuthException(message, statusCode: response.statusCode);
   }
 
   Map<String, dynamic> _decodeJson(http.Response response) {

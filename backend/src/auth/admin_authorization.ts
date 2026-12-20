@@ -19,10 +19,16 @@ export const requireRole =
       if (!token) throw invalidSession();
       const user = await service.authenticateAccessToken(token);
       if (user.role !== role) {
+        const roleName =
+          role === "admin"
+            ? "Administrator"
+            : role === "contributor"
+              ? "Contributor"
+              : "Student";
         throw new AuthError(
           403,
           `${role}_required`,
-          `${role === "admin" ? "Administrator" : "Contributor"} access is required.`,
+          `${roleName} access is required.`,
         );
       }
       response.locals.authUser = user;

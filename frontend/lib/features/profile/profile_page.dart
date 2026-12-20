@@ -165,8 +165,10 @@ class _DashboardState extends State<_Dashboard> {
             ),
           ),
           const SizedBox(height: 16),
-          const Text(
-            'Contribution history and simulated points are stored on this device only.',
+          Text(
+            widget.session.auth.hasStudentApi
+                ? 'Contribution history and points are retrieved from your account.'
+                : 'Contribution history and simulated points are stored on this device only.',
           ),
           const SizedBox(height: 8),
           LayoutBuilder(

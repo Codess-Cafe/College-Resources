@@ -33,11 +33,13 @@ class SavedSessionState extends State<SavedSession> {
   late final _preferences = SharedPreferences.getInstance();
   late final auth = widget.auth ?? MockAuth(_preferences);
   late final academicContext = AcademicContext(_preferences);
-  late final ContributionRepository contributions = MockContributionRepository(
-    _preferences,
-    () => auth.userId,
-    canModerate: () => auth.role?.canModerate ?? false,
-  );
+  late final ContributionRepository contributions = auth.hasStudentApi
+      ? BackendContributionRepository(auth)
+      : MockContributionRepository(
+          _preferences,
+          () => auth.userId,
+          canModerate: () => auth.role?.canModerate ?? false,
+        );
   late final CatalogRequestRepository catalogRequests =
       MockCatalogRequestRepository(_preferences);
   late final ProfileRepository profiles = MockProfileRepository(
