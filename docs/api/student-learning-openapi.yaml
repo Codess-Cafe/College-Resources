@@ -1183,6 +1183,265 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+  /contributor/institution-access/requests:
+    get:
+      tags:
+      - Administration
+      summary: List the current contributor's institute access requests
+      description: Requires an authenticated contributor session. Includes request history.
+      operationId: get_contributor_institution_access_requests
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: The contributor's access requests
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/InstitutionAccessRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags:
+      - Administration
+      summary: Request access to an active institute
+      description: Creates a pending request; it does not grant institute access.
+      operationId: post_contributor_institution_access_requests
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - institutionId
+              properties:
+                institutionId: *id001
+      responses:
+        '201':
+          description: Pending access request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstitutionAccessRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /contributor/institution-access/assignments:
+    get:
+      tags:
+      - Administration
+      summary: List the current contributor's active institute assignments
+      operationId: get_contributor_institution_access_assignments
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Active assignments for the authenticated contributor
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ContributorInstitutionAssignment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /admin/institution-access/requests:
+    get:
+      tags:
+      - Administration
+      summary: Search institute access requests
+      description: Administrator role required.
+      operationId: get_admin_institution_access_requests
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum: [pending, approved, rejected]
+          default: pending
+      - name: search
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 100
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - name: pageSize
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: Paginated request results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstitutionAccessRequestPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /admin/institution-access/requests/{id}/decision:
+    post:
+      tags:
+      - Administration
+      summary: Approve or reject an institute access request
+      description: Approval and assignment creation are committed atomically.
+      operationId: post_admin_institution_access_request_decision
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InstitutionAccessDecision'
+      responses:
+        '200':
+          description: Reviewed request and created assignment when approved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstitutionAccessDecisionResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /admin/contributors:
+    get:
+      tags:
+      - Administration
+      summary: Search registered contributors
+      operationId: get_admin_contributors
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: search
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 100
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - name: pageSize
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: Paginated contributors with active institute assignments
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContributorPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /admin/contributors/{id}:
+    get:
+      tags:
+      - Administration
+      summary: Get contributor profile and active institute assignments
+      operationId: get_admin_contributor
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: Contributor profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Contributor'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /admin/contributor-institution-assignments/{id}/revoke:
+    post:
+      tags:
+      - Administration
+      summary: Revoke an active contributor institute assignment
+      operationId: post_admin_contributor_assignment_revoke
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: Revoked assignment history record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContributorInstitutionAssignment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /admin/programmes:
     post:
       tags:
@@ -1880,6 +2139,170 @@ components:
       - total
       - page
       - pageSize
+    InstitutionSummary:
+      type: object
+      properties:
+        id: *id001
+        name:
+          type: string
+        shortName:
+          type: string
+        slug:
+          type: string
+      required:
+      - id
+      - name
+      - shortName
+      - slug
+    InstitutionAccessRequest:
+      type: object
+      properties:
+        id: *id001
+        contributorId: *id001
+        contributorName:
+          type: string
+        contributorEmail:
+          type: string
+          format: email
+        institution:
+          $ref: '#/components/schemas/InstitutionSummary'
+        status:
+          type: string
+          enum: [pending, approved, rejected]
+        requestedAt:
+          type: string
+          format: date-time
+        reviewNotes:
+          type: string
+          nullable: true
+        reviewedBy:
+          type: string
+          format: uuid
+          nullable: true
+        reviewedAt:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - id
+      - contributorId
+      - contributorName
+      - contributorEmail
+      - institution
+      - status
+      - requestedAt
+      - reviewNotes
+      - reviewedBy
+      - reviewedAt
+    InstitutionAccessRequestPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InstitutionAccessRequest'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+      required: [items, total, page, pageSize]
+    ContributorInstitutionAssignment:
+      type: object
+      properties:
+        id: *id001
+        contributorId: *id001
+        institution:
+          $ref: '#/components/schemas/InstitutionSummary'
+        accessRequestId: *id001
+        status:
+          type: string
+          enum: [active, revoked]
+        assignedBy: *id001
+        assignedAt:
+          type: string
+          format: date-time
+        revokedBy:
+          type: string
+          format: uuid
+          nullable: true
+        revokedAt:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - id
+      - contributorId
+      - institution
+      - accessRequestId
+      - status
+      - assignedBy
+      - assignedAt
+      - revokedBy
+      - revokedAt
+    Contributor:
+      type: object
+      properties:
+        id: *id001
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+        avatarUrl:
+          type: string
+          format: uri
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        assignments:
+          type: array
+          items:
+            $ref: '#/components/schemas/ContributorInstitutionAssignment'
+      required: [id, email, displayName, avatarUrl, createdAt, assignments]
+    ContributorPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Contributor'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+      required: [items, total, page, pageSize]
+    InstitutionAccessDecision:
+      type: object
+      properties:
+        decision:
+          type: string
+          enum: [approved, rejected]
+        reviewNotes:
+          type: string
+          maxLength: 2000
+          nullable: true
+      required: [decision]
+    InstitutionAccessDecisionResult:
+      type: object
+      properties:
+        request:
+          $ref: '#/components/schemas/InstitutionAccessRequest'
+        assignment:
+          allOf:
+          - $ref: '#/components/schemas/ContributorInstitutionAssignment'
+          nullable: true
+      required: [request, assignment]
     Programme:
       type: object
       properties:
@@ -2558,6 +2981,12 @@ components:
             $ref: '#/components/schemas/Error'
     Forbidden:
       description: Insufficient permission
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Request conflicts with the current access state
       content:
         application/json:
           schema:

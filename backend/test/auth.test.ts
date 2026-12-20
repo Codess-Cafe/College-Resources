@@ -18,6 +18,14 @@ import type {
   InstitutionList,
   InstitutionStore,
 } from "../src/institutions/types.js";
+import type {
+  AccessRequest,
+  AccessRequestStatus,
+  ContributorAssignment,
+  ContributorPage,
+  ContributorSummary,
+  InstitutionAccessStore,
+} from "../src/institution_access/types.js";
 import type { ServerConfig } from "../src/config.js";
 
 class MemoryAuthStore implements AuthStore {
@@ -44,7 +52,7 @@ class MemoryAuthStore implements AuthStore {
     intent: AccountIntent,
   ): Promise<StoredUser> {
     const user: StoredUser = {
-      id: `user-${identity.sub}`,
+      id: `00000000-0000-4000-8000-${String(this.users.size + 1).padStart(12, "0")}`,
       email: identity.email,
       displayName: identity.name,
       avatarUrl: identity.picture,
@@ -57,14 +65,21 @@ class MemoryAuthStore implements AuthStore {
   }
 
   async setContributorRole(userId: string): Promise<StoredUser> {
-    const entry = [...this.users.entries()].find(([, user]) => user.id === userId);
+    const entry = [...this.users.entries()].find(
+      ([, user]) => user.id === userId,
+    );
     assert.ok(entry);
     entry[1].role = "contributor";
     return { ...entry[1] };
   }
 
-  async setAdminRole(userId: string, verifiedEmail: string): Promise<StoredUser> {
-    const entry = [...this.users.entries()].find(([, user]) => user.id === userId);
+  async setAdminRole(
+    userId: string,
+    verifiedEmail: string,
+  ): Promise<StoredUser> {
+    const entry = [...this.users.entries()].find(
+      ([, user]) => user.id === userId,
+    );
     assert.ok(entry);
     entry[1].role = "admin";
     entry[1].email = verifiedEmail;
@@ -96,16 +111,12 @@ class MemoryAuthStore implements AuthStore {
     accessExpiresAt: Date;
   }): Promise<StoredUser | null> {
     const session = this.sessions.get(input.refreshTokenHash);
-    if (
-      !session ||
-      session.revoked ||
-      session.expiresAt <= new Date()
-    ) {
+    if (!session || session.revoked || session.expiresAt <= new Date()) {
       return null;
     }
     this.sessions.delete(input.refreshTokenHash);
-    const user = [...this.users.values()].find((candidate) =>
-      session.userId === candidate.id
+    const user = [...this.users.values()].find(
+      (candidate) => session.userId === candidate.id,
     );
     if (!user || user.status !== "active") return null;
     this.sessions.set(input.nextRefreshTokenHash, {
@@ -126,7 +137,9 @@ class MemoryAuthStore implements AuthStore {
         candidate.expiresAt > new Date(),
     );
     const user = session
-      ? [...this.users.values()].find((candidate) => candidate.id === session.userId)
+      ? [...this.users.values()].find(
+          (candidate) => candidate.id === session.userId,
+        )
       : undefined;
     return user ? { ...user } : null;
   }
@@ -241,6 +254,243 @@ class MemoryInstitutionStore implements InstitutionStore {
   }
 }
 
+class MemoryInstitutionAccessStore implements InstitutionAccessStore {
+  readonly requests = new Map<string, AccessRequest>();
+  readonly assignments = new Map<string, ContributorAssignment>();
+
+  constructor(
+    private readonly users: MemoryAuthStore,
+    private readonly institutions: MemoryInstitutionStore,
+  ) {}
+
+  private user(userId: string): StoredUser {
+    const user = [...this.users.users.values()].find(
+      (item) => item.id === userId,
+    );
+    assert.ok(user);
+    return user;
+  }
+
+  async listRequestsForContributor(
+    contributorId: string,
+  ): Promise<AccessRequest[]> {
+    return [...this.requests.values()]
+      .filter((item) => item.contributorId === contributorId)
+      .sort((a, b) => b.requestedAt.localeCompare(a.requestedAt));
+  }
+
+  async listAssignmentsForContributor(
+    contributorId: string,
+  ): Promise<ContributorAssignment[]> {
+    return [...this.assignments.values()].filter(
+      (item) =>
+        item.contributorId === contributorId && item.status === "active",
+    );
+  }
+
+  async submitRequest(
+    contributorId: string,
+    institutionId: string,
+  ): Promise<AccessRequest> {
+    const institution = this.institutions.institutions.get(institutionId);
+    if (!institution?.isActive) {
+      throw new AuthError(
+        404,
+        "active_institution_not_found",
+        "Active institute not found.",
+      );
+    }
+    if (
+      [...this.assignments.values()].some(
+        (item) =>
+          item.contributorId === contributorId &&
+          item.institution.id === institutionId &&
+          item.status === "active",
+      )
+    ) {
+      throw new AuthError(409, "already_assigned", "Already assigned.");
+    }
+    if (
+      [...this.requests.values()].some(
+        (item) =>
+          item.contributorId === contributorId &&
+          item.institution.id === institutionId &&
+          item.status === "pending",
+      )
+    ) {
+      throw Object.assign(new Error("pending request exists"), {
+        code: "23505",
+      });
+    }
+    const contributor = this.user(contributorId);
+    const record: AccessRequest = {
+      id: `00000000-0000-4000-8000-${String(this.requests.size + 1).padStart(12, "0")}`,
+      contributorId,
+      contributorName: contributor.displayName,
+      contributorEmail: contributor.email,
+      institution: {
+        id: institution.id,
+        name: institution.name,
+        shortName: institution.shortName,
+        slug: institution.slug,
+      },
+      status: "pending",
+      requestedAt: new Date().toISOString(),
+      reviewNotes: null,
+      reviewedBy: null,
+      reviewedAt: null,
+    };
+    this.requests.set(record.id, record);
+    return record;
+  }
+
+  async listRequests(input: {
+    status: AccessRequestStatus;
+    search: string;
+    page: number;
+    pageSize: number;
+  }): Promise<{
+    items: AccessRequest[];
+    total: number;
+    page: number;
+    pageSize: number;
+  }> {
+    const term = input.search.toLowerCase();
+    const matches = [...this.requests.values()].filter(
+      (item) =>
+        item.status === input.status &&
+        `${item.contributorName} ${item.contributorEmail} ${item.institution.name}`
+          .toLowerCase()
+          .includes(term),
+    );
+    const start = (input.page - 1) * input.pageSize;
+    return {
+      items: matches.slice(start, start + input.pageSize),
+      total: matches.length,
+      page: input.page,
+      pageSize: input.pageSize,
+    };
+  }
+
+  async decideRequest(input: {
+    requestId: string;
+    reviewerId: string;
+    decision: Exclude<AccessRequestStatus, "pending">;
+    reviewNotes: string | null;
+  }): Promise<{
+    request: AccessRequest;
+    assignment: ContributorAssignment | null;
+  }> {
+    const current = this.requests.get(input.requestId);
+    if (!current)
+      throw new AuthError(404, "request_not_found", "Request not found.");
+    if (current.status !== "pending") {
+      throw new AuthError(409, "request_already_reviewed", "Already reviewed.");
+    }
+    if (current.contributorId === input.reviewerId) {
+      throw new AuthError(
+        403,
+        "self_review_denied",
+        "Cannot review own request.",
+      );
+    }
+    const request: AccessRequest = {
+      ...current,
+      status: input.decision,
+      reviewNotes: input.reviewNotes,
+      reviewedBy: input.reviewerId,
+      reviewedAt: new Date().toISOString(),
+    };
+    this.requests.set(request.id, request);
+    if (input.decision === "rejected") return { request, assignment: null };
+    if (
+      [...this.assignments.values()].some(
+        (item) =>
+          item.contributorId === request.contributorId &&
+          item.institution.id === request.institution.id &&
+          item.status === "active",
+      )
+    ) {
+      throw Object.assign(new Error("active assignment exists"), {
+        code: "23505",
+      });
+    }
+    const assignment: ContributorAssignment = {
+      id: `10000000-0000-4000-8000-${String(this.assignments.size + 1).padStart(12, "0")}`,
+      contributorId: request.contributorId,
+      institution: request.institution,
+      accessRequestId: request.id,
+      status: "active",
+      assignedBy: input.reviewerId,
+      assignedAt: new Date().toISOString(),
+      revokedBy: null,
+      revokedAt: null,
+    };
+    this.assignments.set(assignment.id, assignment);
+    return { request, assignment };
+  }
+
+  private summary(user: StoredUser): ContributorSummary {
+    return {
+      id: user.id,
+      email: user.email,
+      displayName: user.displayName,
+      avatarUrl: user.avatarUrl,
+      createdAt: new Date().toISOString(),
+      assignments: [...this.assignments.values()].filter(
+        (assignment) =>
+          assignment.contributorId === user.id &&
+          assignment.status === "active",
+      ),
+    };
+  }
+
+  async listContributors(input: {
+    search: string;
+    page: number;
+    pageSize: number;
+  }): Promise<ContributorPage> {
+    const term = input.search.toLowerCase();
+    const matches = [...this.users.users.values()].filter(
+      (user) =>
+        user.role === "contributor" &&
+        `${user.displayName} ${user.email}`.toLowerCase().includes(term),
+    );
+    const start = (input.page - 1) * input.pageSize;
+    return {
+      items: matches
+        .slice(start, start + input.pageSize)
+        .map((user) => this.summary(user)),
+      total: matches.length,
+      page: input.page,
+      pageSize: input.pageSize,
+    };
+  }
+
+  async getContributor(id: string): Promise<ContributorSummary | null> {
+    const user = [...this.users.users.values()].find(
+      (item) => item.id === id && item.role === "contributor",
+    );
+    return user ? this.summary(user) : null;
+  }
+
+  async revokeAssignment(input: {
+    assignmentId: string;
+    reviewerId: string;
+  }): Promise<ContributorAssignment | null> {
+    const current = this.assignments.get(input.assignmentId);
+    if (!current || current.status !== "active") return null;
+    const revoked = {
+      ...current,
+      status: "revoked" as const,
+      revokedBy: input.reviewerId,
+      revokedAt: new Date().toISOString(),
+    };
+    this.assignments.set(revoked.id, revoked);
+    return revoked;
+  }
+}
+
 const config: ServerConfig = {
   nodeEnv: "test",
   port: 8080,
@@ -259,6 +509,7 @@ const config: ServerConfig = {
 const fixture = () => {
   const store = new MemoryAuthStore();
   const institutionStore = new MemoryInstitutionStore();
+  const accessStore = new MemoryInstitutionAccessStore(store, institutionStore);
   const google = new FakeGoogleVerifier();
   const auth = new AuthService(
     store,
@@ -285,11 +536,25 @@ const fixture = () => {
     name: "Study Hub Admin",
     picture: null,
   });
-  return { store, google, auth, institutionStore };
+  google.identities.set("second-google-id-token", {
+    sub: "second-google-sub",
+    email: "contributor2@example.com",
+    name: "Second Contributor",
+    picture: null,
+  });
+  return { store, google, auth, institutionStore, accessStore };
 };
 
-const createTestApp = (auth: AuthService, institutionStore = new MemoryInstitutionStore()) =>
-  createApp(auth, config, institutionStore);
+const createTestApp = (
+  auth: AuthService,
+  institutionStore = new MemoryInstitutionStore(),
+  accessStore = new MemoryInstitutionAccessStore(
+    new MemoryAuthStore(),
+    institutionStore,
+  ),
+) => {
+  return createApp(auth, config, institutionStore, accessStore);
+};
 
 describe("contributor Google authentication", () => {
   it("creates a contributor account and issues a session for a new subject", async () => {
@@ -305,7 +570,10 @@ describe("contributor Google authentication", () => {
 
   it("returns the same account for a returning Google subject", async () => {
     const { store, auth } = fixture();
-    const first = await auth.signInWithIdToken("new-google-id-token", "contributor");
+    const first = await auth.signInWithIdToken(
+      "new-google-id-token",
+      "contributor",
+    );
     const second = await auth.signInWithIdToken(
       "returning-google-id-token",
       "contributor",
@@ -476,7 +744,9 @@ describe("contributor Google authentication", () => {
   it("supports authenticated institute CRUD, search, pagination and soft deactivation", async () => {
     const { auth, institutionStore } = fixture();
     const app = createTestApp(auth, institutionStore);
-    const unauthenticated = await request(app).get("/api/v1/admin/institutions");
+    const unauthenticated = await request(app).get(
+      "/api/v1/admin/institutions",
+    );
     assert.equal(unauthenticated.status, 401);
 
     const contributor = await auth.signInWithIdToken(
@@ -556,5 +826,167 @@ describe("contributor Google authentication", () => {
       .set(headers)
       .send({ isActive: true });
     assert.equal(reactivated.body.isActive, true);
+  });
+
+  it("supports contributor institute requests, admin decisions, revocation and preserved history", async () => {
+    const { auth, institutionStore, accessStore } = fixture();
+    const app = createTestApp(auth, institutionStore, accessStore);
+    const institution = await institutionStore.create({
+      name: "Delhi Technical University",
+      shortName: "DTU",
+      slug: "dtu",
+      websiteUrl: "https://dtu.ac.in",
+    });
+    const inactiveInstitution = await institutionStore.create({
+      name: "Inactive University",
+      shortName: "IU",
+      slug: "inactive-university",
+      websiteUrl: "https://inactive.example",
+    });
+    await institutionStore.setActive(inactiveInstitution.id, false);
+
+    const contributor = await auth.signInWithIdToken(
+      "new-google-id-token",
+      "contributor",
+    );
+    const secondContributor = await auth.signInWithIdToken(
+      "second-google-id-token",
+      "contributor",
+    );
+    const admin = await auth.signInWithIdToken(
+      "authorized-admin-id-token",
+      "admin",
+    );
+    const contributorHeaders = {
+      Authorization: `Bearer ${contributor.accessToken}`,
+    };
+    const adminHeaders = { Authorization: `Bearer ${admin.accessToken}` };
+
+    const publicInstitutions = await request(app).get("/api/v1/institutions");
+    assert.deepEqual(
+      publicInstitutions.body.map((item: Institution) => item.id),
+      [institution.id],
+    );
+
+    const unauthenticated = await request(app).get(
+      "/api/v1/contributor/institution-access/requests",
+    );
+    assert.equal(unauthenticated.status, 401);
+    const roleDenied = await request(app)
+      .get("/api/v1/admin/contributors")
+      .set(contributorHeaders);
+    assert.equal(roleDenied.status, 403);
+
+    const submitted = await request(app)
+      .post("/api/v1/contributor/institution-access/requests")
+      .set(contributorHeaders)
+      .send({ institutionId: institution.id });
+    assert.equal(submitted.status, 201);
+    assert.equal(submitted.body.status, "pending");
+    const secondContributorRequests = await request(app)
+      .get("/api/v1/contributor/institution-access/requests")
+      .set({ Authorization: `Bearer ${secondContributor.accessToken}` });
+    assert.deepEqual(secondContributorRequests.body, []);
+
+    const duplicate = await request(app)
+      .post("/api/v1/contributor/institution-access/requests")
+      .set(contributorHeaders)
+      .send({ institutionId: institution.id });
+    assert.equal(duplicate.status, 409);
+
+    const inactiveRequest = await request(app)
+      .post("/api/v1/contributor/institution-access/requests")
+      .set(contributorHeaders)
+      .send({ institutionId: inactiveInstitution.id });
+    assert.equal(inactiveRequest.status, 404);
+
+    const selfReview = await request(app)
+      .post(
+        `/api/v1/admin/institution-access/requests/${submitted.body.id}/decision`,
+      )
+      .set(contributorHeaders)
+      .send({ decision: "approved" });
+    assert.equal(selfReview.status, 403);
+
+    const queue = await request(app)
+      .get("/api/v1/admin/institution-access/requests?status=pending")
+      .set(adminHeaders);
+    assert.equal(queue.status, 200);
+    assert.equal(queue.body.total, 1);
+    assert.equal(queue.body.items[0].contributorEmail, "student@example.com");
+
+    const contributors = await request(app)
+      .get("/api/v1/admin/contributors?search=Study%20Student")
+      .set(adminHeaders);
+    assert.equal(contributors.status, 200);
+    assert.equal(contributors.body.total, 1);
+    assert.equal(contributors.body.items[0].id, contributor.user.id);
+    assert.equal(secondContributor.user.role, "contributor");
+
+    const approved = await request(app)
+      .post(
+        `/api/v1/admin/institution-access/requests/${submitted.body.id}/decision`,
+      )
+      .set(adminHeaders)
+      .send({ decision: "approved", reviewNotes: "Verified contributor." });
+    assert.equal(approved.status, 200);
+    assert.equal(approved.body.request.status, "approved");
+    assert.equal(approved.body.request.reviewedBy, admin.user.id);
+    assert.equal(approved.body.assignment.status, "active");
+
+    const profile = await request(app)
+      .get(`/api/v1/admin/contributors/${contributor.user.id}`)
+      .set(adminHeaders);
+    assert.equal(profile.status, 200);
+    assert.equal(profile.body.assignments.length, 1);
+    const ownAssignments = await request(app)
+      .get("/api/v1/contributor/institution-access/assignments")
+      .set(contributorHeaders);
+    assert.equal(ownAssignments.body.length, 1);
+    const secondOwnAssignments = await request(app)
+      .get("/api/v1/contributor/institution-access/assignments")
+      .set({ Authorization: `Bearer ${secondContributor.accessToken}` });
+    assert.deepEqual(secondOwnAssignments.body, []);
+
+    const revoked = await request(app)
+      .post(
+        `/api/v1/admin/contributor-institution-assignments/${approved.body.assignment.id}/revoke`,
+      )
+      .set(adminHeaders);
+    assert.equal(revoked.status, 200);
+    assert.equal(revoked.body.status, "revoked");
+    assert.equal(
+      (
+        await request(app)
+          .get("/api/v1/contributor/institution-access/assignments")
+          .set(contributorHeaders)
+      ).body.length,
+      0,
+    );
+    assert.equal(accessStore.assignments.size, 1);
+
+    const reRequested = await request(app)
+      .post("/api/v1/contributor/institution-access/requests")
+      .set(contributorHeaders)
+      .send({ institutionId: institution.id });
+    assert.equal(reRequested.status, 201);
+    const rejected = await request(app)
+      .post(
+        `/api/v1/admin/institution-access/requests/${reRequested.body.id}/decision`,
+      )
+      .set(adminHeaders)
+      .send({
+        decision: "rejected",
+        reviewNotes: "Please provide affiliation.",
+      });
+    assert.equal(rejected.body.request.status, "rejected");
+    assert.equal(rejected.body.assignment, null);
+    const history = await request(app)
+      .get("/api/v1/contributor/institution-access/requests")
+      .set(contributorHeaders);
+    assert.deepEqual(
+      history.body.map((item: AccessRequest) => item.status).sort(),
+      ["approved", "rejected"],
+    );
   });
 });

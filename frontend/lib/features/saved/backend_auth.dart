@@ -163,8 +163,15 @@ class BackendAuthenticationAdapter
     String path, {
     Map<String, Object?>? body,
   }) async {
-    if (!path.startsWith('/admin/institutions')) {
-      throw const AuthException('Unsupported administrator API path.');
+    final supportedPath =
+        path == '/institutions' ||
+        path.startsWith('/admin/institutions') ||
+        path.startsWith('/admin/institution-access/') ||
+        path.startsWith('/admin/contributors') ||
+        path.startsWith('/admin/contributor-institution-assignments/') ||
+        path.startsWith('/contributor/institution-access/');
+    if (!supportedPath) {
+      throw const AuthException('Unsupported authenticated API path.');
     }
     final response = await _send(method, path, body: body);
     if (response.body.isEmpty) return null;

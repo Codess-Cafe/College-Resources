@@ -429,15 +429,14 @@ void main() {
       await tester.tap(find.text('Continue with Google'));
       await tester.pumpAndSettle();
       expect(find.text('Overview'), findsWidgets);
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Contributions'));
+      expect(find.widgetWithText(ChoiceChip, 'Institutions'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Institutions'));
       await tester.pumpAndSettle();
-      expect(find.text('Search submissions'), findsOneWidget);
-      await tester.enterText(find.byType(TextField).first, 'no matching item');
+      expect(find.text('Search institutes'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'Contributors'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Contributors'));
       await tester.pumpAndSettle();
-      expect(
-        find.text('No contributions match these filters.'),
-        findsOneWidget,
-      );
+      expect(find.text('Access requests'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
