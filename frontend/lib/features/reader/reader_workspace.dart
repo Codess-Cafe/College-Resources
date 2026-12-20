@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:file_saver/file_saver.dart';
@@ -5,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pdfrx/pdfrx.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
@@ -13,6 +16,7 @@ import '../../data/models/subject_offering.dart';
 import '../../data/repositories/resource_repository.dart';
 import '../subjects/widgets/contextual_assistant.dart';
 import 'pdf_document.dart';
+import 'pdf_end_navigation.dart';
 import 'pdf_viewport.dart';
 import 'pdf_thumbnails.dart';
 import 'reader_path.dart';
@@ -46,7 +50,55 @@ class _ReaderWorkspaceState extends State<ReaderWorkspace> {
   int _viewerGeneration = 0;
   bool _resourcesOpen = true;
   bool _thumbnailsOpen = false;
+  bool _rotating = false;
+  Timer? _saveTimer;
+  SharedPreferences? _preferences;
+  late String _progressKey;
   int _page = 1;
+
+  void _flushProgress() {
+    if (_saveTimer == null) return;
+    _saveTimer!.cancel();
+    _saveTimer = null;
+    final preferences = _preferences;
+    if (preferences == null || preferences.get(_progressKey) == _page) return;
+    unawaited(
+      preferences.setInt(_progressKey, _page).catchError((Object _) => false),
+    );
+  }
+
+  Future<void> _restore(PdfDocument document, int generation) async {
+    SharedPreferences? preferences;
+    try {
+      preferences = await SharedPreferences.getInstance();
+    } catch (_) {
+      // Reading remains available if local storage is unavailable.
+    }
+    if (!mounted || generation != _viewerGeneration || !_controller.isReady) {
+      return;
+    }
+    _preferences = preferences;
+    final saved = preferences?.get(_progressKey);
+    final target = saved is int && saved >= 1 && saved <= document.pages.length
+        ? saved
+        : 1;
+    if (target != (_controller.pageNumber ?? 1)) {
+      await _controller.goToPage(
+        pageNumber: target,
+        anchor: PdfPageAnchor.topCenter,
+        duration: Duration.zero,
+      );
+    }
+    if (!mounted || generation != _viewerGeneration || !_controller.isReady) {
+      return;
+    }
+    setState(() {
+      _document = document;
+      _page = _controller.pageNumber ?? target;
+      _zoomPercent = (_controller.currentZoom * 100).round();
+    });
+  }
+
   int _zoomPercent = 0;
 
   int get _pageCount => _document?.pages.length ?? 0;
@@ -67,12 +119,24 @@ class _ReaderWorkspaceState extends State<ReaderWorkspace> {
   }
 
   void _reload() {
+    _flushProgress();
     _controller.removeListener(_syncZoom);
     _load();
   }
 
   void _load() {
-    _source = widget.pdfSource?.call(widget.resource.documentReference);
+    _progressKey = 'reader.page.${widget.resource.id}';
+    _preferences = null;
+    _rotating = false;
+    final source = widget.pdfSource?.call(widget.resource.documentReference);
+    // Rotation changes the in-memory page list. Never share it by asset name.
+    _source = source == null
+        ? null
+        : PdfDocumentRefByLoader(
+            source.loadDocument,
+            key: PdfDocumentRefKey(widget.resource.id, [Object()]),
+            autoDispose: source.autoDispose,
+          );
     _controller = PdfViewerController()..addListener(_syncZoom);
     _document = null;
     _page = 1;
@@ -96,6 +160,7 @@ class _ReaderWorkspaceState extends State<ReaderWorkspace> {
 
   @override
   void dispose() {
+    _flushProgress();
     _controller.removeListener(_syncZoom);
     super.dispose();
   }
@@ -119,7 +184,36 @@ class _ReaderWorkspaceState extends State<ReaderWorkspace> {
       ? Duration.zero
       : const Duration(milliseconds: 180);
 
-  void _fit({required bool widthOnly}) {
+  Future<void> _rotate() async {
+    final document = _document;
+    if (document == null || _rotating || !_controller.isReady) return;
+    final generation = _viewerGeneration;
+    setState(() => _rotating = true);
+    try {
+      // Progressive measurement can replace placeholder pages with originals.
+      if (document.pages.any((page) => !page.isLoaded)) {
+        await document.loadPagesProgressively<void>();
+      }
+      if (!mounted || generation != _viewerGeneration) return;
+      document.pages = [for (final page in document.pages) page.rotatedCW90()];
+      // pdfrx invalidates its layout on the page status change event.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || generation != _viewerGeneration) return;
+      _fit(widthOnly: false, duration: Duration.zero);
+    } catch (_) {
+      if (mounted && generation == _viewerGeneration) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Could not rotate PDF.')));
+      }
+    } finally {
+      if (mounted && generation == _viewerGeneration) {
+        setState(() => _rotating = false);
+      }
+    }
+  }
+
+  void _fit({required bool widthOnly, Duration? duration}) {
     if (!_controller.isReady || _pageCount == 0) return;
     final view = _controller.viewSize;
     final page = _controller.layout.pageLayouts[_page - 1];
@@ -132,7 +226,7 @@ class _ReaderWorkspaceState extends State<ReaderWorkspace> {
         : page.center;
     _controller.goTo(
       _controller.calcMatrixFor(position, zoom: scale),
-      duration: _motion,
+      duration: duration ?? _motion,
     );
   }
 
@@ -293,6 +387,27 @@ class _ReaderWorkspaceState extends State<ReaderWorkspace> {
 
   List<AcademicResource> get _resources => const ResourceRepository()
       .approvedForOffering(widget.offering.id, widget.resource.type);
+
+  AcademicResource? _adjacentResource({required bool previous}) {
+    final resources = _resources;
+    final index = resources.indexWhere((item) => item.id == widget.resource.id);
+    if (index < 0) return null;
+    final step = previous ? -1 : 1;
+    for (var i = index + step; i >= 0 && i < resources.length; i += step) {
+      final item = resources[i];
+      final reference = item.documentReference;
+      if (reference.isEmpty) continue;
+      if (reference.startsWith('contribution:') &&
+          SavedSession.maybeOf(context)?.contributions.pdfBytesForContribution(
+                reference.substring('contribution:'.length),
+              ) ==
+              null) {
+        continue;
+      }
+      return item;
+    }
+    return null;
+  }
 
   Future<void> _openDrawer() async {
     final selected = await showGeneralDialog<AcademicResource>(
@@ -464,6 +579,9 @@ class _ReaderWorkspaceState extends State<ReaderWorkspace> {
   Widget _viewer(bool desktop, double height) {
     final generation = _viewerGeneration;
     final document = _document;
+    final atEnd = document != null && _page == _pageCount;
+    final previous = atEnd ? _adjacentResource(previous: true) : null;
+    final next = atEnd ? _adjacentResource(previous: false) : null;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: AppColors.surface,
@@ -500,28 +618,40 @@ class _ReaderWorkspaceState extends State<ReaderWorkspace> {
                           key: ValueKey(generation),
                           source: _source,
                           controller: _controller,
-                          onReady: (document) {
-                            if (!mounted || generation != _viewerGeneration) {
-                              return;
-                            }
-                            setState(() {
-                              _document = document;
-                              _page = _controller.pageNumber ?? 1;
-                              _zoomPercent = (_controller.currentZoom * 100)
-                                  .round();
-                            });
-                          },
+                          onReady: (document) => _restore(document, generation),
                           onPageChanged: (page) {
                             if (!mounted ||
                                 generation != _viewerGeneration ||
+                                _rotating ||
                                 page == null ||
+                                page < 1 ||
+                                page > _pageCount ||
                                 page == _page) {
                               return;
                             }
                             setState(() => _page = page);
+                            _saveTimer?.cancel();
+                            _saveTimer = Timer(
+                              const Duration(milliseconds: 400),
+                              _flushProgress,
+                            );
                           },
                           onRetry: () => setState(_reload),
                         ),
+                        if (document != null)
+                          PdfEndNavigation(
+                            visible: atEnd,
+                            duration: _motion,
+                            onFirst: () => _controller.goToPage(
+                              pageNumber: 1,
+                              anchor: PdfPageAnchor.center,
+                              duration: _motion,
+                            ),
+                            onPrevious: previous == null
+                                ? null
+                                : () => _open(previous),
+                            onNext: next == null ? null : () => _open(next),
+                          ),
                         if (!widget.fullscreen)
                           ContextualAssistant(
                             desktop: desktop,
@@ -614,10 +744,16 @@ class _ReaderWorkspaceState extends State<ReaderWorkspace> {
         ready ? () => _fit(widthOnly: true) : null,
       ),
       _control(
+        'Rotate clockwise',
+        Icons.rotate_right_rounded,
+        ready && !_rotating ? _rotate : null,
+      ),
+      _control(
         'Download PDF',
         Icons.download_outlined,
         ready ? _download : null,
       ),
+      DriveButton(widget.resource.driveUrl),
       _control('Report resource', Icons.flag_outlined, _reportResource),
       _control(
         widget.fullscreen ? 'Exit fullscreen' : 'Fullscreen',
@@ -705,4 +841,100 @@ class _PageJumpDialogState extends State<_PageJumpDialog> {
       FilledButton(onPressed: _submit, child: const Text('Go')),
     ],
   );
+}
+
+class DriveButton extends StatelessWidget {
+  const DriveButton(this.url, {super.key});
+  final String? url;
+
+  Uri? get _link {
+    final uri = Uri.tryParse(url?.trim() ?? '');
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host != 'drive.google.com' ||
+        uri.userInfo.isNotEmpty ||
+        uri.port != 443 ||
+        !uri.pathSegments.any((part) => part.trim().isNotEmpty)) {
+      return null;
+    }
+    return uri;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final link = _link;
+    return Tooltip(
+      message: link == null
+          ? 'Not available on Google Drive'
+          : 'Open in Google Drive',
+      child: IconButton(
+        constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+        padding: const EdgeInsets.all(8),
+        style: IconButton.styleFrom(
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        onPressed: link == null
+            ? null
+            : () async {
+                try {
+                  if (await launchUrl(
+                    link,
+                    mode: LaunchMode.externalApplication,
+                  )) {
+                    return;
+                  }
+                } catch (_) {
+                  // The device may have no external handler.
+                }
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Could not open Google Drive.'),
+                    ),
+                  );
+                }
+              },
+        icon: Opacity(
+          opacity: link == null ? .27 : 1,
+          child: const CustomPaint(
+            size: Size.square(20),
+            painter: _DriveLogo(),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DriveLogo extends CustomPainter {
+  const _DriveLogo();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    void facet(int color, List<Offset> points) {
+      canvas.drawPath(
+        Path()..addPolygon(points, true),
+        Paint()..color = Color(color),
+      );
+    }
+
+    const a = Offset(6.67, 1.34),
+        b = Offset(13.33, 1.34),
+        c = Offset(20, 12.89),
+        d = Offset(16.67, 18.66),
+        e = Offset(3.33, 18.66),
+        f = Offset(0, 12.89),
+        top = Offset(10, 7.11),
+        left = Offset(6.67, 12.89),
+        right = Offset(13.33, 12.89);
+    facet(0xff34a853, [a, top, left, f]);
+    facet(0xfffbbc04, [b, c, right, top]);
+    facet(0xff4285f4, [left, right, d, e]);
+    facet(0xff188038, [a, b, top]);
+    facet(0xff1967d2, [f, left, e]);
+    facet(0xffea4335, [right, c, d]);
+  }
+
+  @override
+  bool shouldRepaint(_DriveLogo oldDelegate) => false;
 }

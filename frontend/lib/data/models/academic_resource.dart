@@ -11,6 +11,7 @@ class AcademicResource {
     required this.title,
     required this.type,
     required this.documentReference,
+    this.driveUrl,
     required this.approvalStatus,
     this.publicationStatus = ResourcePublicationStatus.published,
     this.format = 'typed',
@@ -26,6 +27,7 @@ class AcademicResource {
   final String title;
   final AcademicResourceType type;
   final String documentReference;
+  final String? driveUrl;
   final ResourceApprovalStatus approvalStatus;
   final ResourcePublicationStatus publicationStatus;
   final String format;
@@ -44,6 +46,7 @@ class AcademicResource {
     title: title,
     type: type,
     documentReference: documentReference,
+    driveUrl: driveUrl,
     approvalStatus: approvalStatus,
     publicationStatus: publicationStatus,
     format: format,
@@ -61,6 +64,7 @@ class AcademicResource {
         title: title,
         type: type,
         documentReference: documentReference,
+        driveUrl: driveUrl,
         approvalStatus: approvalStatus,
         publicationStatus: value,
         format: format,
