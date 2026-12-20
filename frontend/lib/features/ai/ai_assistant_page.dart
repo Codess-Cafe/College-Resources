@@ -25,19 +25,8 @@ class AIAssistantPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final session = SavedSession.of(context);
     final user = session.auth.userId;
-    if (user != null) return _Workspace(key: ValueKey(user), ai: session.ai);
-    return const StudentPage(
-      maxWidth: 680,
-      child: Column(
-        children: [
-          _Intro(),
-          SizedBox(height: 24),
-          StudentSignIn(
-            message: 'Sign in to start a conversation with the mock study assistant.',
-          ),
-        ],
-      ),
-    );
+    assert(user != null, 'The AI assistant route requires a student session.');
+    return _Workspace(key: ValueKey(user), ai: session.ai);
   }
 }
 

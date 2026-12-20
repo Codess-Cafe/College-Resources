@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../features/saved/mock_auth.dart';
+import '../../features/saved/saved_session.dart';
 
 const navigationDestinations = [
   (path: '/', label: 'Home', icon: Icons.home_outlined),
@@ -47,7 +49,22 @@ class FloatingSidebar extends StatelessWidget {
               selected: path == destination.path,
               child: IconButton(
                 tooltip: destination.label,
-                onPressed: () => context.go(destination.path),
+                onPressed: () async {
+                  final session = SavedSession.maybeOf(context);
+                  const protected = {
+                    '/ai-assistant',
+                    '/profile',
+                    '/saved',
+                    '/contributions',
+                  };
+                  if (session != null &&
+                      protected.contains(destination.path) &&
+                      session.auth.role == null &&
+                      session.auth.initialized) {
+                    if (!await showMockLogin(context, session.auth)) return;
+                  }
+                  if (context.mounted) context.go(destination.path);
+                },
                 color: path == destination.path
                     ? AppColors.accent
                     : AppColors.muted,

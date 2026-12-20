@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../features/saved/mock_auth.dart';
 import 'academic_repository.dart';
 import 'contribution_repository.dart';
 
@@ -40,8 +41,10 @@ class MockProfileRepository implements ProfileRepository {
   MockProfileRepository(
     this._preferences,
     this._currentUser,
-    this._contributions,
-  );
+    this._contributions, {
+    this.identity,
+  });
+  final AuthenticatedIdentity? Function()? identity;
 
   final Future<SharedPreferences> _preferences;
   final String? Function() _currentUser;
@@ -61,11 +64,13 @@ class MockProfileRepository implements ProfileRepository {
         : jsonDecode(stored) as Map<String, dynamic>;
     final points = await _contributions.pointsMine();
     if (_user != user) throw StateError('The active session changed.');
+    final account = identity?.call();
     return Profile(
       id: user,
-      email: 'student@example.invalid',
-      displayName: data['displayName'] as String? ?? 'Demo user',
-      avatarUrl: null,
+      email: account?.email ?? '',
+      displayName:
+          data['displayName'] as String? ?? account?.displayName ?? 'Student',
+      avatarUrl: account?.avatarUrl,
       institutionId: data['institutionId'] as String?,
       points: points,
     );

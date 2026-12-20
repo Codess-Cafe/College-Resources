@@ -1,4 +1,4 @@
-import { AuthError, invalidCredentials, invalidSession } from "./errors.js";
+import { AuthError, invalidSession } from "./errors.js";
 import { createOpaqueToken, hashToken, newId } from "./token.js";
 import type {
   AccountIntent,
@@ -113,10 +113,8 @@ export class AuthService {
       } catch (error) {
         const racedUser = await this.store.findUserByGoogleSub(identity.sub);
         if (!racedUser) throw error;
-        user = await this.applyRequestedRole(racedUser, identity, intent);
+        user = racedUser;
       }
-    } else {
-      user = await this.applyRequestedRole(user, identity, intent);
     }
 
     if (user.status !== "active") {
@@ -127,6 +125,14 @@ export class AuthService {
         403,
         "admin_sign_in_required",
         "This account must use administrator sign-in.",
+      );
+    }
+
+    if (user.role !== intent) {
+      throw new AuthError(
+        403,
+        "account_role_mismatch",
+        "Sign in using this account's existing role.",
       );
     }
 
@@ -152,20 +158,6 @@ export class AuthService {
 
   private accessExpiry(): Date {
     return new Date(Date.now() + this.accessTtlSeconds * 1000);
-  }
-
-  private async applyRequestedRole(
-    user: StoredUser,
-    identity: GoogleIdentity,
-    intent: AccountIntent,
-  ): Promise<StoredUser> {
-    if (intent === "admin") {
-      return this.store.setAdminRole(user.id, identity.email);
-    }
-    if (intent === "contributor" && user.role === "user") {
-      return this.store.setContributorRole(user.id);
-    }
-    return user;
   }
 
   private isAdminEmailAllowed(email: string): boolean {

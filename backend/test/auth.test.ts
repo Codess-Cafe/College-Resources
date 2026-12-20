@@ -990,3 +990,76 @@ describe("contributor Google authentication", () => {
     );
   });
 });
+
+describe("student Google authentication", () => {
+  it("reuses the winning account after a concurrent subject insert", async () => {
+    const { auth, store } = fixture();
+    const insert = store.createGoogleUser.bind(store);
+    store.createGoogleUser = async (identity, intent) => {
+      await insert(identity, intent);
+      throw new Error("Concurrent Google subject insert");
+    };
+    const session = await auth.signInWithIdToken("new-google-id-token", "user");
+    assert.equal(store.users.size, 1);
+    assert.equal(session.user.id, [...store.users.values()][0].id);
+    assert.equal(store.sessions.size, 1);
+  });
+
+  it("restores and logs out a student using only the browser cookie", async () => {
+    const { auth } = fixture();
+    const browser = request.agent(createTestApp(auth));
+    const first = await browser.post("/api/v1/auth/google")
+      .send({ idToken: "new-google-id-token", accountIntent: "user" }).expect(200);
+    const restored = await browser.post("/api/v1/auth/refresh").send({}).expect(200);
+    assert.deepEqual(restored.body.user, first.body.user);
+    assert.equal(restored.body.refreshToken, undefined);
+    await browser.post("/api/v1/auth/logout").send({}).expect(204);
+    await browser.post("/api/v1/auth/refresh").send({}).expect(401);
+    await assert.rejects(auth.authenticateAccessToken(restored.body.accessToken));
+  });
+
+  it("defaults to user and reuses the same subject across sign-ins", async () => {
+    const { auth, store } = fixture();
+    const app = createTestApp(auth);
+    const first = await request(app).post("/api/v1/auth/google")
+      .send({ idToken: "new-google-id-token" }).expect(200);
+    const next = await request(app).post("/api/v1/auth/google")
+      .send({ idToken: "returning-google-id-token", accountIntent: "user" }).expect(200);
+    assert.equal(first.body.user.role, "user");
+    assert.equal(first.body.user.id, next.body.user.id);
+    assert.equal(store.users.size, 1);
+    assert.equal(first.body.refreshToken, undefined);
+    assert.ok(first.headers["set-cookie"]);
+  });
+
+  it("blocks role changes even for an allowlisted student", async () => {
+    const { auth, store } = fixture();
+    const token = "authorized-admin-id-token";
+    await auth.signInWithIdToken(token, "user");
+    for (const intent of ["admin", "contributor"] as const) {
+      await assert.rejects(auth.signInWithIdToken(token, intent),
+        (error: unknown) => error instanceof AuthError && error.status === 403);
+    }
+    assert.equal(store.users.get("google-admin-sub")?.role, "user");
+    assert.equal(store.sessions.size, 1);
+  });
+
+  it("refuses student sign-in for a contributor without issuing a session", async () => {
+    const { auth, store } = fixture();
+    await auth.signInWithIdToken("new-google-id-token", "contributor");
+    await assert.rejects(auth.signInWithIdToken("new-google-id-token", "user"),
+      (error: unknown) => error instanceof AuthError && error.status === 403);
+    assert.equal(store.sessions.size, 1);
+  });
+
+  it("rotates student tokens and revokes both on logout", async () => {
+    const { auth } = fixture();
+    const first = await auth.signInWithIdToken("new-google-id-token", "user");
+    const next = await auth.refresh(first.refreshToken);
+    assert.deepEqual(next.user, first.user);
+    await assert.rejects(auth.refresh(first.refreshToken));
+    await auth.logout(next.refreshToken);
+    await assert.rejects(auth.authenticateAccessToken(next.accessToken));
+    await assert.rejects(auth.refresh(next.refreshToken));
+  });
+});

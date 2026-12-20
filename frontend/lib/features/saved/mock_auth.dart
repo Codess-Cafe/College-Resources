@@ -1,13 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/models/mock_role.dart';
-import 'contributor_google_button.dart';
+export 'login_dialog.dart' show showMockLogin;
 
 class AuthException implements Exception {
   const AuthException(this.message);
@@ -22,12 +20,17 @@ class AuthenticatedIdentity {
     required this.role,
     this.assignedInstitutes = const <String>{},
     required this.expiresAt,
+    this.displayName,
+    this.email,
+    this.avatarUrl,
   });
 
   final String id;
   final MockRole role;
   final Set<String> assignedInstitutes;
   final DateTime expiresAt;
+  final String? displayName, email;
+  final Uri? avatarUrl;
 }
 
 abstract interface class AuthenticationAdapter {
@@ -123,7 +126,8 @@ class MockAuth extends ChangeNotifier {
   Timer? _refreshTimer;
   String? _authError;
 
-  String? get userId => _role == MockRole.user ? _userId : null;
+  AuthenticatedIdentity? get identity => _identity;
+  String? get userId => !isExpired && _role == MockRole.user ? _userId : null;
   String? get principalId => _userId;
   MockRole? get role => _role;
   bool get initialized => _initialized;
@@ -170,12 +174,17 @@ class MockAuth extends ChangeNotifier {
     );
   }
 
-  Future<void> restore() async {
+  Future<void>? _restoring;
+  Future<void> restore() =>
+      _restoring ??= _restore().whenComplete(() => _restoring = null);
+
+  Future<void> _restore() async {
     await _preferences;
     try {
       final restored = await _authentication.refresh();
       if (restored != null && DateTime.now().isBefore(restored.expiresAt)) {
         _applyIdentity(restored);
+        return;
       }
     } catch (error) {
       _authError = error is AuthException
@@ -186,11 +195,11 @@ class MockAuth extends ChangeNotifier {
     if (hasListeners) notifyListeners();
   }
 
-  Future<void> signIn() async => _setUserRole();
-
-  Future<void> signInAsUser() async => _setUserRole();
-
-  Future<void> _setUserRole() async {
+  @visibleForTesting
+  Future<void> signInAsUser() async {
+    if (!kDebugMode || _authentication is AdminApiAdapter) {
+      throw const AuthException('Use Google to sign in.');
+    }
     if (_identity != null) await signOut();
     _refreshTimer?.cancel();
     _identity = null;
@@ -263,6 +272,7 @@ class MockAuth extends ChangeNotifier {
       accountIntent: accountIntent,
     );
     final expectedRole = switch (accountIntent) {
+      'user' => MockRole.user,
       'admin' => MockRole.admin,
       'contributor' => MockRole.contributor,
       _ => throw const AuthException('Unsupported Google sign-in role.'),
@@ -311,16 +321,18 @@ class MockAuth extends ChangeNotifier {
     _initialized = true;
     _authError = null;
     final remaining = identity.expiresAt.difference(DateTime.now());
-    if (remaining > const Duration(seconds: 30)) {
+    if (remaining > Duration.zero) {
       _refreshTimer = Timer(
-        remaining - const Duration(seconds: 30),
+        remaining > const Duration(seconds: 30)
+            ? remaining - const Duration(seconds: 30)
+            : remaining,
         refreshSession,
       );
     }
     notifyListeners();
   }
 
-  Future<void> switchToStudent() async => _setUserRole();
+  Future<void> switchToStudent() => signOut();
 
   bool canAccessInstitute(String institute) {
     if (_role == MockRole.admin) return true;
@@ -328,44 +340,66 @@ class MockAuth extends ChangeNotifier {
     return _assignedInstitutes.contains(institute);
   }
 
-  Future<void> refreshSession() async {
-    if (_identity == null) return;
-    if (isExpired) {
-      await signOut();
-      return;
-    }
+  void _clearSession() {
+    _refreshTimer?.cancel();
+    _identity = null;
+    _userId = null;
+    _role = null;
+    _assignedInstitutes = const <String>{};
+    _expiresAt = null;
+    _initialized = true;
+    notifyListeners();
+  }
+
+  Future<void>? _refreshing;
+  Future<void> refreshSession() =>
+      _refreshing ??= _refreshSession().whenComplete(() => _refreshing = null);
+
+  Future<void> _refreshSession() async {
+    final previous = _identity;
+    if (previous == null) return;
+
     try {
       final refreshed = await _authentication.refresh();
-      if (refreshed == null || !DateTime.now().isBefore(refreshed.expiresAt)) {
-        await signOut();
+      if (_identity != previous) return;
+      if (refreshed == null ||
+          refreshed.id != previous.id ||
+          refreshed.role != previous.role ||
+          !DateTime.now().isBefore(refreshed.expiresAt)) {
+        _clearSession();
         return;
       }
       _applyIdentity(refreshed);
     } catch (error) {
+      if (_identity != previous) return;
       _authError = error is AuthException
           ? error.message
           : 'Unable to refresh the authentication session.';
-      await signOut();
+      _clearSession();
     }
   }
 
-  Future<void> signOut() async {
+  int _studentLogouts = 0;
+  int get studentLogouts => _studentLogouts;
+
+  Future<void> signOut({bool expired = false}) async {
+    final student = !expired && _role == MockRole.user;
     _refreshTimer?.cancel();
     try {
+      // Revoke the latest cookie even if a token rotation is in flight.
+      await _restoring;
+      await _refreshing;
+      _refreshTimer?.cancel();
       await _authentication.logout();
     } finally {
-      _identity = null;
-      _userId = null;
-      _role = null;
-      _assignedInstitutes = const <String>{};
-      _expiresAt = null;
-      _initialized = true;
-      notifyListeners();
+      if (student) _studentLogouts++;
+      _clearSession();
     }
   }
 
   @override
   void dispose() {
+    _identity = null;
     _refreshTimer?.cancel();
     unawaited(_authentication.dispose());
     if (_developmentAuthentication != null &&
@@ -389,195 +423,4 @@ abstract interface class AdminApiAdapter {
     String path, {
     Map<String, Object?>? body,
   });
-}
-
-/// Returns true when the caller resumes a student-facing action.
-Future<bool> showMockLogin(BuildContext context, MockAuth auth) async {
-  final role = await showDialog<MockRole>(
-    context: context,
-    barrierDismissible: false,
-    builder: (context) => _LoginDialog(auth: auth),
-  );
-  if (!context.mounted) return false;
-  if (role == MockRole.admin) context.go('/admin');
-  if (role == MockRole.contributor) context.go('/contributor');
-  return role == MockRole.user;
-}
-
-class _LoginDialog extends StatefulWidget {
-  const _LoginDialog({required this.auth});
-  final MockAuth auth;
-
-  @override
-  State<_LoginDialog> createState() => _LoginDialogState();
-}
-
-class _LoginDialogState extends State<_LoginDialog> {
-  MockRole _role = MockRole.user;
-  bool _working = false;
-  String _errorText = '';
-
-  Future<void> _continueAsUser() async {
-    if (_role != MockRole.user) return;
-    setState(() {
-      _working = true;
-      _errorText = '';
-    });
-    try {
-      await widget.auth.signInAsUser();
-      if (mounted) Navigator.of(context).pop(MockRole.user);
-    } catch (error) {
-      if (mounted) {
-        setState(() {
-          _working = false;
-          _errorText = error is AuthException
-              ? error.message
-              : 'Sign-in failed. Try again.';
-        });
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_working,
-    child: AlertDialog(
-      title: const Text('Sign in'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Students can browse without an account. Contributors and administrators sign in with Google.',
-          ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final role in [
-                MockRole.user,
-                MockRole.contributor,
-                MockRole.admin,
-              ])
-                ChoiceChip(
-                  label: Text(switch (role) {
-                    MockRole.user => 'User',
-                    MockRole.contributor => 'Contributor',
-                    MockRole.admin => 'Admin',
-                  }),
-                  selected: _role == role,
-                  onSelected: _working
-                      ? null
-                      : (_) => setState(() {
-                          _role = role;
-                          _errorText = '';
-                        }),
-                ),
-            ],
-          ),
-          if (_role != MockRole.user) ...[
-            const SizedBox(height: 12),
-            if (_role != MockRole.user)
-              ContributorGoogleButton(
-                auth: widget.auth,
-                accountIntent: _role.name,
-                enabled: !_working,
-                onStarted: () => setState(() {
-                  _working = true;
-                  _errorText = '';
-                }),
-                onCompleted: () {
-                  if (mounted) Navigator.of(context).pop(_role);
-                },
-                onFailed: (error) {
-                  if (mounted) {
-                    setState(() {
-                      _working = false;
-                      _errorText = error is AuthException
-                          ? error.message
-                          : 'Google sign-in failed. Try again.';
-                    });
-                  }
-                },
-              ),
-          ],
-          if (_errorText.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text(_errorText),
-          ],
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: _working ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        if (_role == MockRole.user)
-          FilledButton(
-            onPressed: _working ? null : _continueAsUser,
-            child: const Text('Continue as user'),
-          ),
-      ],
-    ),
-  );
-}
-
-class AuthLoginScreen extends StatelessWidget {
-  const AuthLoginScreen({super.key, required this.auth, this.destination});
-
-  final MockAuth auth;
-  final String? destination;
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Sign in',
-                      style: Theme.of(context).textTheme.headlineMedium,
-                    ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Students can browse without an account. Contributors and administrators sign in with Google.',
-                    ),
-                    const SizedBox(height: 20),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        onPressed: () async {
-                          final role = await showDialog<MockRole>(
-                            context: context,
-                            barrierDismissible: false,
-                            builder: (_) => _LoginDialog(auth: auth),
-                          );
-                          if (!context.mounted || role == null) return;
-                          final returnDestination = destination;
-                          final loginLocation = returnDestination == null
-                              ? '/login'
-                              : '/login?from=${Uri.encodeComponent(returnDestination)}';
-                          context.go(loginLocation);
-                        },
-                        child: const Text('Choose account and continue'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
 }

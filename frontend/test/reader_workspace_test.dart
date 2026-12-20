@@ -11,7 +11,9 @@ import 'package:codess_study_hub/features/reader/pdf_viewport.dart';
 import 'package:codess_study_hub/features/reader/reader_path.dart';
 import 'package:codess_study_hub/features/reader/reader_workspace.dart';
 import 'package:codess_study_hub/features/saved/saved_session.dart';
-import 'package:codess_study_hub/features/saved/mock_auth.dart';
+
+import 'student_google_fixture.dart';
+
 import 'package:codess_study_hub/features/subjects/widgets/contextual_assistant.dart';
 import 'package:codess_study_hub/shared/widgets/resources/resource_tile.dart';
 import 'package:codess_study_hub/shared/widgets/resources/resource_grid.dart';
@@ -158,7 +160,7 @@ Future<GoRouter> _launch(
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
-  final auth = MockAuth(SharedPreferences.getInstance());
+  final auth = studentAuth();
   final router = createRouter(pdfSource: pdfSource, auth: auth)..go(location);
   addTearDown(router.dispose);
   await tester.pumpWidget(
@@ -673,7 +675,7 @@ void main() {
   );
 
   testWidgets(
-    'guest cancellation and demo sign-in preserve document, page and zoom',
+    'guest cancellation and Google sign-in preserve document, page and zoom',
     (tester) async {
       final router = await _launch(tester, readerPath(_first));
       await _tap(tester, find.byTooltip('Next page'));
@@ -685,11 +687,17 @@ void main() {
       final zoom = controller.currentZoom;
       expect(zoom, greaterThan(initialZoom));
       await _tap(tester, _star(_second));
-      expect(find.text('Sign in'), findsOneWidget);
-      await _tap(tester, find.text('Cancel'));
+      expect(find.text('Student'), findsOneWidget);
+      await _tap(tester, find.text('Continue as guest'));
       expect(tester.widget<IconButton>(_star(_second)).isSelected, false);
+      final session = tester.state<SavedSessionState>(
+        find.byType(SavedSession),
+      );
+      var writes = 0;
+      session.repository.addListener(() => writes++);
       await _tap(tester, _star(_second));
-      await _tap(tester, find.text('Continue as user'));
+      await _tap(tester, find.text('Continue with Google'));
+      expect(writes, 1);
       expect(
         router.routeInformationProvider.value.uri.path,
         readerPath(_first),
@@ -704,13 +712,27 @@ void main() {
     },
   );
 
+  testWidgets('guest save keeps a previously saved PDF saved', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'saved-pdfs:codess-demo-student': <String>[_first],
+    });
+    await _launch(tester, readerPath(_first));
+    final session = tester.state<SavedSessionState>(find.byType(SavedSession));
+    expect(session.auth.userId, isNull);
+    var writes = 0;
+    session.repository.addListener(() => writes++);
+    await _tap(tester, _star(_first));
+    await _tap(tester, find.text('Continue with Google'));
+    expect(session.savedIds, contains(_first));
+    expect(writes, 0);
+  });
+
   testWidgets(
     'Saved Resources gates guests, shares star state, restores and removes PDFs',
     (tester) async {
-      final router = await _launch(tester, '/saved');
-      expect(find.text('Choose account and continue'), findsOneWidget);
-      await _tap(tester, find.text('Choose account and continue'));
-      await _tap(tester, find.text('Continue as user'));
+      final router = await _launch(tester, '/saved', reducedMotion: true);
+      expect(find.text('Continue with Google'), findsOneWidget);
+      await _tap(tester, find.text('Continue with Google'));
       expect(find.text('No saved resources yet.'), findsOneWidget);
       expect(find.text('Your saved resources'), findsNothing);
       router.go(readerPath(_first));
@@ -728,10 +750,18 @@ void main() {
       expect(_title(tester), 'Normalization and SQL Queries');
       expect(tester.widget<IconButton>(_star(_second)).isSelected, true);
 
+      final session = tester.state<SavedSessionState>(
+        find.byType(SavedSession),
+      );
+      await session.auth.signOut();
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, '/');
+      expect(session.auth.identity, isNull);
+      expect(session.savedIds, isEmpty);
+      expect(find.text('Continue with Google'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
       await _launch(tester, '/saved');
-      await _tap(tester, find.text('Choose account and continue'));
-      await _tap(tester, find.text('Continue as user'));
+      await _tap(tester, find.text('Continue with Google'));
       expect(find.byType(ResourceTile), findsOneWidget);
       await _tap(tester, _star(_second));
       expect(find.text('No saved resources yet.'), findsOneWidget);

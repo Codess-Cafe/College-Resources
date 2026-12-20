@@ -28,12 +28,6 @@ class _StudyHubAppState extends State<StudyHubApp> {
   late final _router = createRouter(auth: _auth);
 
   @override
-  void initState() {
-    super.initState();
-    _auth.restore();
-  }
-
-  @override
   void dispose() {
     _router.dispose();
     super.dispose();

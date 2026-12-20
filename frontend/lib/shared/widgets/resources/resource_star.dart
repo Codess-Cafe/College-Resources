@@ -16,7 +16,9 @@ class _ResourceStarState extends State<ResourceStar> {
   bool _working = false;
 
   Future<void> _toggle(SavedSessionState session) async {
+    if (_working) return;
     final id = widget.resourceId;
+    final save = !session.savedIds.contains(id);
     setState(() => _working = true);
     try {
       if (session.auth.userId == null &&
@@ -26,7 +28,7 @@ class _ResourceStarState extends State<ResourceStar> {
       if (!session.mounted) return;
       final user = session.auth.userId;
       if (user == null) return;
-      if ((await session.repository.read(user)).contains(id)) {
+      if (!save) {
         await session.repository.remove(user, id);
       } else {
         await session.repository.save(user, id);

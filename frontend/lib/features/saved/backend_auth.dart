@@ -39,7 +39,9 @@ class BackendAuthenticationAdapter
   @override
   Future<void> initializeGoogleSignIn() =>
       _googleInitialization ??= _googleSignIn.initialize(
-        serverClientId: serverClientId.isEmpty ? null : serverClientId,
+        serverClientId: kIsWeb || serverClientId.isEmpty
+            ? null
+            : serverClientId,
       );
 
   @override
@@ -153,7 +155,7 @@ class BackendAuthenticationAdapter
     } finally {
       _accessToken = null;
       await _tokenStore.write(null);
-      await _googleSignIn.signOut();
+      if (_googleInitialization != null) await _googleSignIn.signOut();
     }
   }
 
@@ -212,7 +214,9 @@ class BackendAuthenticationAdapter
     if (normalizedMethod != 'GET' && normalizedMethod != 'HEAD') {
       request.body = jsonEncode(body ?? const <String, Object?>{});
     }
-    final streamed = await _client.send(request);
+    final streamed = await _client
+        .send(request)
+        .timeout(const Duration(seconds: 15));
     final response = await http.Response.fromStream(streamed);
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return response;
@@ -263,15 +267,27 @@ class BackendAuthenticationAdapter
       ),
     };
     final id = user['id'];
-    if (id is! String) {
+    if (id is! String ||
+        id.trim().isEmpty ||
+        expiresIn <= 0 ||
+        accessToken.isEmpty) {
       throw const AuthException(
         'The authentication server returned an invalid user.',
       );
     }
+    final picture = Uri.tryParse(user['avatarUrl'] as String? ?? '');
     _accessToken = accessToken;
     return AuthenticatedIdentity(
       id: id,
       role: role,
+      displayName: user['displayName'] as String?,
+      email: user['email'] as String?,
+      avatarUrl:
+          picture != null &&
+              picture.scheme == 'https' &&
+              picture.host.isNotEmpty
+          ? picture
+          : null,
       expiresAt: DateTime.now().add(Duration(seconds: expiresIn)),
     );
   }

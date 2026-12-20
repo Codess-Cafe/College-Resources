@@ -4,7 +4,9 @@ import 'package:codess_study_hub/app/router.dart';
 import 'package:codess_study_hub/core/theme/app_theme.dart';
 import 'package:codess_study_hub/features/home/screens/home_screen.dart';
 import 'package:codess_study_hub/features/saved/academic_context.dart';
-import 'package:codess_study_hub/features/saved/mock_auth.dart';
+
+import 'student_google_fixture.dart';
+
 import 'package:codess_study_hub/features/saved/saved_session.dart';
 import 'package:codess_study_hub/shared/widgets/not_found_page.dart';
 import 'package:codess_study_hub/shared/widgets/study_states.dart';
@@ -26,7 +28,7 @@ Future<GoRouter> launch(
     disableAnimations: true,
   );
   addTearDown(dispatcher.clearAccessibilityFeaturesTestValue);
-  final auth = MockAuth(SharedPreferences.getInstance());
+  final auth = studentAuth();
   await auth.restore();
   if (signedIn) await auth.signInAsUser();
   final router = createRouter(auth: auth)..go(path);
@@ -97,7 +99,7 @@ void main() {
 
     await tap('Back to home');
     await tap("Can't find yours? Request it here.");
-    await tap('Continue as user');
+    await tap('Continue with Google');
     expect(find.text('Request your college'), findsOneWidget);
     final fields = find.descendant(
       of: find.byType(AlertDialog),
@@ -127,7 +129,7 @@ void main() {
     tester,
   ) async {
     final router = await launch(tester, '/contributor');
-    expect(find.text('Choose account and continue'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsOneWidget);
     final auth = tester
         .state<SavedSessionState>(find.byType(SavedSession))
         .auth;

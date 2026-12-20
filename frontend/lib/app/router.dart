@@ -22,6 +22,7 @@ import '../shared/widgets/app_shell.dart';
 import '../features/admin/admin_workspace.dart';
 import '../features/saved/saved_session.dart';
 import '../features/saved/mock_auth.dart';
+import '../features/saved/login_dialog.dart';
 import '../data/models/mock_role.dart';
 
 GoRouter createRouter({PdfSource pdfSource = bundledPdf, MockAuth? auth}) {
@@ -31,13 +32,20 @@ GoRouter createRouter({PdfSource pdfSource = bundledPdf, MockAuth? auth}) {
     '/profile',
     '/contributions',
     '/saved',
+    '/ai-assistant',
   };
+  var studentLogouts = auth?.studentLogouts;
   return GoRouter(
     refreshListenable: auth,
     redirect: auth == null
         ? null
         : (context, state) {
             final location = state.matchedLocation;
+            // Consume explicit logout once. Later history visits still run the guards.
+            if (studentLogouts != auth.studentLogouts) {
+              studentLogouts = auth.studentLogouts;
+              if (auth.role == null) return location == '/' ? null : '/';
+            }
             if (!auth.initialized) {
               if (protectedRoutes.contains(location)) {
                 return '/login?from=${Uri.encodeComponent(state.uri.toString())}';
@@ -45,8 +53,8 @@ GoRouter createRouter({PdfSource pdfSource = bundledPdf, MockAuth? auth}) {
               return null;
             }
             if (auth.isExpired) {
-              auth.signOut();
-              if (location == '/login') return null;
+              auth.signOut(expired: true);
+              if (!protectedRoutes.contains(location)) return null;
               return '/login?from=${Uri.encodeComponent(state.uri.toString())}';
             }
 
@@ -97,7 +105,8 @@ GoRouter createRouter({PdfSource pdfSource = bundledPdf, MockAuth? auth}) {
             }
             if ((location == '/profile' ||
                     location == '/contributions' ||
-                    location == '/saved') &&
+                    location == '/saved' ||
+                    location == '/ai-assistant') &&
                 role != MockRole.user) {
               return role == MockRole.admin ? '/admin' : '/contributor';
             }
@@ -107,9 +116,10 @@ GoRouter createRouter({PdfSource pdfSource = bundledPdf, MockAuth? auth}) {
     routes: [
       GoRoute(
         path: '/login',
-        builder: (context, state) => AuthLoginScreen(
+        builder: (context, state) => LoginLanding(
           auth: auth ?? SavedSession.of(context).auth,
           destination: state.uri.queryParameters['from'],
+          child: const AppShell(path: '/', child: HomeScreen()),
         ),
       ),
       GoRoute(
