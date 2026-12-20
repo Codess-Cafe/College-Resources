@@ -33,7 +33,31 @@ Build the optimized web application:
 ```powershell
 flutter build web --release --no-web-resources-cdn
 ```
+## Run the application locally
 
+Start the backend and frontend in two separate terminals.
+
+### Terminal 1 — Backend
+
+```bash
+cd backend
+npm install
+npm run dev
+```
+
+The backend runs using the configuration in `backend/.env`.
+
+### Terminal 2 — Flutter frontend
+
+```bash
+cd frontend
+flutter pub get
+flutter run -d chrome --web-port=7357
+```
+
+Open the URL printed by Flutter in Chrome. The frontend communicates with the running backend using the configured API base URL.
+
+Keep both terminals running while using the application.
 The output is written to `build/web`.
 
 ## Demo access
