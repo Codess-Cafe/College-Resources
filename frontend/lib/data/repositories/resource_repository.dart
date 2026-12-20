@@ -157,6 +157,7 @@ class MockResourceRepository implements ResourceRepository {
     'title': resource.title,
     'type': resource.type.name,
     'documentReference': resource.documentReference,
+    if (resource.driveUrl != null) 'driveUrl': resource.driveUrl,
     'approvalStatus': resource.approvalStatus.name,
     'publicationStatus': resource.publicationStatus.name,
     'format': resource.format,
@@ -174,6 +175,7 @@ class MockResourceRepository implements ResourceRepository {
         title: json['title'] as String,
         type: AcademicResourceType.values.byName(json['type'] as String),
         documentReference: json['documentReference'] as String,
+        driveUrl: json['driveUrl'] as String?,
         approvalStatus: ResourceApprovalStatus.values.byName(
           json['approvalStatus'] as String,
         ),
