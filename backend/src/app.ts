@@ -9,11 +9,16 @@ import { AuthService } from "./auth/service.js";
 import { createInstitutionRouter } from "./institutions/routes.js";
 import { InstitutionService } from "./institutions/service.js";
 import type { InstitutionStore } from "./institutions/types.js";
+import { requireContributor } from "./auth/admin_authorization.js";
+import { createInstitutionAccessRouter } from "./institution_access/routes.js";
+import { InstitutionAccessService } from "./institution_access/service.js";
+import type { InstitutionAccessStore } from "./institution_access/types.js";
 
 export const createApp = (
   service: AuthService,
   config: ServerConfig,
   institutionStore: InstitutionStore,
+  institutionAccessStore: InstitutionAccessStore,
 ) => {
   const app = express();
   app.disable("x-powered-by");
@@ -48,10 +53,17 @@ export const createApp = (
   app.use(cookieParser());
   app.get("/health", (_request, response) => response.status(200).json({ status: "ok" }));
   app.use("/api/v1/admin", requireAdmin(service));
+  app.use("/api/v1/contributor", requireContributor(service));
   app.use("/api/v1", createAuthRouter(service, config));
   app.use(
     "/api/v1",
     createInstitutionRouter(new InstitutionService(institutionStore)),
+  );
+  app.use(
+    "/api/v1",
+    createInstitutionAccessRouter(
+      new InstitutionAccessService(institutionAccessStore),
+    ),
   );
   app.use((_request, response) =>
     response.status(404).json({ error: { code: "not_found", message: "Not found." } }),

@@ -9,6 +9,7 @@ import '../data/models/subject_offering.dart';
 import '../data/repositories/resource_repository.dart';
 import '../features/ai/ai_assistant_page.dart';
 import '../features/contributions/contribution_page.dart';
+import '../features/contributions/institute_access_section.dart';
 import '../features/profile/profile_page.dart';
 import '../features/reader/pdf_document.dart';
 import '../features/reader/reader_workspace.dart';
@@ -223,44 +224,36 @@ class _ContributorWorkspace extends StatelessWidget {
     final auth = session.auth;
     return Scaffold(
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(24),
+        child: Column(
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Contributor dashboard',
-                    style: AppTypography.display.copyWith(fontSize: 32),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Contributor dashboard',
+                      style: AppTypography.display.copyWith(fontSize: 32),
+                    ),
                   ),
-                ),
-                TextButton.icon(
-                  onPressed: () async {
-                    await auth.signOut();
-                    if (context.mounted) context.go('/');
-                  },
-                  icon: const Icon(Icons.logout_rounded),
-                  label: const Text('Sign out'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Assigned institutes',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
-            if (auth.assignedInstitutes.isEmpty)
-              const Text('No institutes are assigned to this account.')
-            else
-              for (final institute in auth.assignedInstitutes)
-                Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.account_balance_outlined),
-                    title: Text(institute),
-                    subtitle: const Text('Academic data access'),
+                  TextButton.icon(
+                    onPressed: () async {
+                      await auth.signOut();
+                      if (context.mounted) context.go('/');
+                    },
+                    icon: const Icon(Icons.logout_rounded),
+                    label: const Text('Sign out'),
                   ),
-                ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                child: ContributorInstituteAccessSection(auth: auth),
+              ),
+            ),
           ],
         ),
       ),

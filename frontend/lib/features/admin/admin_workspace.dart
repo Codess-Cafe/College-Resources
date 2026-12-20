@@ -9,16 +9,19 @@ import '../../data/models/contribution.dart';
 import '../../data/models/mock_role.dart';
 import '../../data/models/subject_offering.dart';
 import '../../data/repositories/admin_repository.dart';
+import '../../data/repositories/institution_access_repository.dart';
 import '../saved/saved_session.dart';
+import 'contributor_management_section.dart';
 import 'institution_management_section.dart';
 
 enum _AdminSection {
   overview('Overview', Icons.space_dashboard_outlined),
+  institutions('Institutions', Icons.account_balance_outlined),
+  contributors('Contributors', Icons.groups_outlined),
   contributions('Contributions', Icons.rate_review_outlined),
   resources('Resources', Icons.library_books_outlined),
   reports('Reports', Icons.flag_outlined),
-  catalogue('Academic Catalogue', Icons.account_tree_outlined),
-  institutions('Institutes', Icons.account_balance_outlined);
+  catalogue('Academic Catalogue', Icons.account_tree_outlined);
 
   const _AdminSection(this.label, this.icon);
   final String label;
@@ -148,7 +151,15 @@ class _AdminWorkspaceState extends State<AdminWorkspace> {
               ),
             ),
           ),
-          for (final section in _AdminSection.values) _navItem(section),
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                children: [
+                  for (final section in _AdminSection.values) _navItem(section),
+                ],
+              ),
+            ),
+          ),
           const Spacer(),
           _identity(session, compact: false),
         ],
@@ -188,7 +199,15 @@ class _AdminWorkspaceState extends State<AdminWorkspace> {
           child: ListView(
             scrollDirection: Axis.horizontal,
             children: [
-              for (final section in _AdminSection.values)
+              for (final section in [
+                _AdminSection.institutions,
+                _AdminSection.contributors,
+                ..._AdminSection.values.where(
+                  (section) =>
+                      section != _AdminSection.institutions &&
+                      section != _AdminSection.contributors,
+                ),
+              ])
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
                   child: ChoiceChip(
@@ -324,10 +343,12 @@ class _AdminWorkspaceState extends State<AdminWorkspace> {
                     _section.label,
                     style: AppTypography.display.copyWith(fontSize: 32),
                   ),
-                  const Text(
-                    'Institutes use the connected backend API.',
-                    style: TextStyle(color: AppColors.muted, fontSize: 12),
-                  ),
+                  Text(switch (_section) {
+                    _AdminSection.institutions =>
+                      'Manage institutions through the connected backend API.',
+                    _AdminSection.contributors => 'Contributor access requests use the connected backend API.',
+                    _ => 'Platform administration tools.',
+                  }, style: TextStyle(color: AppColors.muted, fontSize: 12)),
                 ],
               ),
             ),
@@ -354,6 +375,9 @@ class _AdminWorkspaceState extends State<AdminWorkspace> {
           _AdminSection.resources => _resourcesContent(session),
           _AdminSection.reports => _reportsContent(session),
           _AdminSection.catalogue => _catalogueContent(session),
+          _AdminSection.contributors => ContributorManagementSection(
+            repository: InstitutionAccessRepository(session.auth),
+          ),
           _AdminSection.institutions => InstitutionManagementSection(
             repository: session.institutions,
           ),

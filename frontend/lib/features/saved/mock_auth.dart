@@ -150,6 +150,26 @@ class MockAuth extends ChangeNotifier {
     );
   }
 
+  Future<Object?> requestContributorApi(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+  }) async {
+    if (_role != MockRole.contributor) {
+      throw const AuthException('Contributor access is required.');
+    }
+    if (path != '/institutions' &&
+        !path.startsWith('/contributor/institution-access/')) {
+      throw const AuthException('Unsupported contributor API path.');
+    }
+    if (_authentication case final AdminApiAdapter adapter) {
+      return adapter.requestAdminApi(method, path, body: body);
+    }
+    throw const AuthException(
+      'Institute access requests require a backend contributor session.',
+    );
+  }
+
   Future<void> restore() async {
     await _preferences;
     try {
