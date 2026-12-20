@@ -228,7 +228,7 @@ class _HomeAccountButton extends StatelessWidget {
       );
     }
     final roleLabel = switch (role) {
-      MockRole.user => 'Demo user',
+      MockRole.user => auth.identity?.displayName ?? 'Student',
       MockRole.contributor => 'Demo contributor',
       MockRole.admin => 'Demo administrator',
     };
@@ -261,7 +261,7 @@ class _HomeAccountButton extends StatelessWidget {
         }
       },
       itemBuilder: (context) => [
-        PopupMenuItem(enabled: false, child: Text('$roleLabel · Simulated')),
+        PopupMenuItem(enabled: false, child: Text(roleLabel)),
         if (role != MockRole.contributor)
           PopupMenuItem(
             value: _AccountAction.workspace,
@@ -275,7 +275,7 @@ class _HomeAccountButton extends StatelessWidget {
           ),
         const PopupMenuItem(
           value: _AccountAction.switchRole,
-          child: Text('Switch demo role'),
+          child: Text('Switch account'),
         ),
         const PopupMenuItem(
           value: _AccountAction.signOut,

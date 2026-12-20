@@ -86,12 +86,12 @@ void main() {
     );
     await tester.pump();
     expect(find.text('Contributor dashboard'), findsNothing);
-    expect(find.text('Choose account and continue'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsNothing);
 
     restoreGate.complete(null);
     await tester.pumpAndSettle();
     expect(find.text('Contributor dashboard'), findsNothing);
-    expect(find.text('Choose account and continue'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsOneWidget);
   });
 
   testWidgets('contributor login exchanges a Google token and signs out', (
@@ -115,7 +115,6 @@ void main() {
     await auth.restore();
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Choose account and continue'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Contributor'));
     await tester.pumpAndSettle();
@@ -154,7 +153,6 @@ void main() {
     await auth.restore();
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Choose account and continue'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Admin'));
     await tester.pumpAndSettle();

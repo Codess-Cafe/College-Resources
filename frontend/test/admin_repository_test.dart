@@ -422,7 +422,6 @@ void main() {
       await auth.restore();
       await tester.pumpAndSettle();
       expect(find.text('Sign in'), findsOneWidget);
-      await tester.tap(find.text('Choose account and continue'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Admin'));
       await tester.pumpAndSettle();

@@ -108,11 +108,34 @@ class _DashboardState extends State<_Dashboard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                CircleAvatar(
+                  radius: 28,
+                  foregroundImage: profile.avatarUrl == null
+                      ? null
+                      : NetworkImage(profile.avatarUrl.toString()),
+                  onForegroundImageError: profile.avatarUrl == null
+                      ? null
+                      : (_, _) {},
+                  child: Text(
+                    profile.displayName
+                        .trim()
+                        .split(RegExp(r'\s+'))
+                        .where((word) => word.isNotEmpty)
+                        .take(2)
+                        .map((word) => word.characters.first)
+                        .join()
+                        .toUpperCase(),
+                  ),
+                ),
+                const SizedBox(height: 8),
                 Text(
                   profile.displayName,
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
                 const SizedBox(height: 4),
+                if (widget.session.auth.identity?.displayName
+                    case final String name when name != profile.displayName)
+                  Text(name),
                 Text(
                   profile.email,
                   style: const TextStyle(color: AppColors.muted),
@@ -142,6 +165,10 @@ class _DashboardState extends State<_Dashboard> {
             ),
           ),
           const SizedBox(height: 16),
+          const Text(
+            'Contribution history and simulated points are stored on this device only.',
+          ),
+          const SizedBox(height: 8),
           LayoutBuilder(
             builder: (context, constraints) {
               const spacing = 10.0;
@@ -327,6 +354,7 @@ class _EditProfileState extends State<_EditProfile> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            const Text('Changes are saved on this device only.'),
             TextFormField(
               controller: _name,
               enabled: !_saving,

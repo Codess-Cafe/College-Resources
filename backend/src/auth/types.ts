@@ -30,8 +30,6 @@ export interface SessionRecord {
 export interface AuthStore {
   findUserByGoogleSub(sub: string): Promise<StoredUser | null>;
   createGoogleUser(identity: GoogleIdentity, intent: AccountIntent): Promise<StoredUser>;
-  setContributorRole(userId: string): Promise<StoredUser>;
-  setAdminRole(userId: string, verifiedEmail: string): Promise<StoredUser>;
   createSession(input: {
     id: string;
     userId: string;

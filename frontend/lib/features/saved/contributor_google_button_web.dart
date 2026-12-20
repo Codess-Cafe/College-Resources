@@ -48,6 +48,7 @@ class _WebContributorGoogleButtonState
     extends State<_WebContributorGoogleButton> {
   StreamSubscription<GoogleSignInAuthenticationEvent>? _subscription;
   late final Future<void> _initialized;
+  bool _busy = false;
 
   @override
   void initState() {
@@ -62,18 +63,22 @@ class _WebContributorGoogleButtonState
   Future<void> _onAuthenticationEvent(
     GoogleSignInAuthenticationEvent event,
   ) async {
-    if (event is! GoogleSignInAuthenticationEventSignIn || !widget.enabled) {
+    if (event is! GoogleSignInAuthenticationEventSignIn ||
+        !widget.enabled ||
+        _busy) {
       return;
     }
+    _busy = true;
     widget.onStarted();
     try {
       await widget.auth.signInWithGoogleAccount(
         event.user,
         accountIntent: widget.accountIntent,
       );
-      widget.onCompleted();
+      if (mounted) widget.onCompleted();
     } catch (error) {
-      widget.onFailed(error);
+      _busy = false;
+      if (mounted) widget.onFailed(error);
     }
   }
 
@@ -99,7 +104,21 @@ class _WebContributorGoogleButtonState
           child: Center(child: CircularProgressIndicator()),
         );
       }
-      return SizedBox(height: 44, child: renderButton());
+      return LayoutBuilder(
+        builder: (_, constraints) => Center(
+          child: SizedBox(
+            height: 44,
+            width: constraints.maxWidth.clamp(0.0, 320.0),
+            child: renderButton(
+              configuration: GSIButtonConfiguration(
+                theme: GSIButtonTheme.filledBlack,
+                shape: GSIButtonShape.pill,
+                minimumWidth: constraints.maxWidth.clamp(0.0, 320.0),
+              ),
+            ),
+          ),
+        ),
+      );
     },
   );
 }

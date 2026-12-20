@@ -455,10 +455,12 @@ paths:
         email, and identifies the account by Google's stable subject. A requested
         admin role is granted only when the verified email is in the backend
         administrator allowlist. Other accounts cannot obtain admin permissions
-        by supplying accountIntent. New contributor accounts are created
-        automatically. The response sets an HttpOnly refresh cookie for web
-        clients; native clients request a refresh token in the response and must
-        store it in secure platform storage.
+        by supplying accountIntent. New students (user, the default) and contributors
+        are created automatically. Existing subjects must use their stored role.
+        A mismatch returns 403 without changing the role or issuing a session.
+        The response sets an HttpOnly refresh cookie for web clients. Native
+        clients request a refresh token in the response and must store it in
+        secure platform storage.
       x-phase: MVP
       operationId: post_auth_google
       security: []

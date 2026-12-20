@@ -8,7 +8,9 @@ import 'package:codess_study_hub/data/models/mock_role.dart';
 import 'package:codess_study_hub/data/repositories/ai_repository.dart';
 import 'package:codess_study_hub/data/repositories/contribution_repository.dart';
 import 'package:codess_study_hub/features/saved/saved_session.dart';
-import 'package:codess_study_hub/features/saved/mock_auth.dart';
+
+import 'student_google_fixture.dart';
+
 import 'package:codess_study_hub/shared/widgets/student_page.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -32,7 +34,7 @@ Future<GoRouter> _launch(
   addTearDown(dispatcher.clearAccessibilityFeaturesTestValue);
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
-  final auth = MockAuth(SharedPreferences.getInstance());
+  final auth = studentAuth();
   final router = createRouter(auth: auth)..go(path);
   await tester.pumpWidget(
     SavedSession(
@@ -41,7 +43,9 @@ Future<GoRouter> _launch(
     ),
   );
   await auth.restore();
-  if (signedIn) await auth.signInAsUser();
+  if (signedIn) {
+    await auth.signInWithGoogleIdToken('fixture', accountIntent: 'user');
+  }
   await tester.pumpAndSettle();
   addTearDown(router.dispose);
   return router;
@@ -103,28 +107,93 @@ void main() {
   ) async {
     await _launch(tester, '/', size: const Size(320, 740));
     await _tap(tester, find.text('Sign in'));
-    expect(find.text('Continue as user'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsOneWidget);
     await _tap(tester, find.text('Admin'));
     expect(find.text('Continue with Google'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     expect(find.text('Continue as admin'), findsNothing);
   });
 
-  testWidgets('student destinations require the shared demo session', (
+  testWidgets('guest exit, role switching and close keep public access', (
+    tester,
+  ) async {
+    final router = await _launch(tester, '/saved', size: const Size(320, 640));
+    expect(
+      find.text('Access your saved PDFs and personal profile.'),
+      findsOneWidget,
+    );
+    await _tap(tester, find.text('Contributor'));
+    expect(
+      find.text('Manage resources for your assigned institutions.'),
+      findsOneWidget,
+    );
+    await _tap(tester, find.text('Continue as guest'));
+    expect(router.routeInformationProvider.value.uri.path, '/');
+    await _tap(tester, find.text('Sign in'));
+    expect(
+      find.text('Access your saved PDFs and personal profile.'),
+      findsOneWidget,
+    );
+    await _tap(tester, find.byTooltip('Close'));
+    expect(find.text('Continue with Google'), findsNothing);
+    expect(router.routeInformationProvider.value.uri.path, '/');
+  });
+
+  testWidgets('student destinations require the shared Google session', (
     tester,
   ) async {
     final router = await _launch(tester, '/contributions');
     expect(find.text('Submit for review'), findsNothing);
-    expect(find.text('Choose account and continue'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsOneWidget);
     router.go('/profile');
     await tester.pumpAndSettle();
     expect(find.text('Edit profile'), findsNothing);
-    await _tap(tester, find.text('Choose account and continue'));
-    await _tap(tester, find.text('Continue as user'));
+    await _tap(tester, find.text('Continue with Google'));
     expect(find.text('Edit profile'), findsOneWidget);
+    expect(find.text('Study Student'), findsOneWidget);
+    expect(find.text('student@example.com'), findsOneWidget);
+    expect(find.text('SS'), findsOneWidget);
     router.go('/contributions');
     await tester.pumpAndSettle();
     expect(find.text('Resource title'), findsOneWidget);
+  });
+
+  testWidgets(
+    'guest AI sidebar auth preserves page and resumes on desktop/mobile',
+    (tester) async {
+      for (final size in [const Size(1100, 850), const Size(390, 780)]) {
+        final router = await _launch(tester, '/', size: size);
+        await _tap(tester, find.byTooltip('AI Assistant'));
+        expect(find.text('Welcome back.'), findsOneWidget);
+        expect(router.routeInformationProvider.value.uri.path, '/');
+
+        await _tap(tester, find.text('Continue as guest'));
+        expect(router.routeInformationProvider.value.uri.path, '/');
+        expect(find.text('Find your subjects.'), findsOneWidget);
+
+        await _tap(tester, find.byTooltip('AI Assistant'));
+        await _tap(tester, find.text('Continue with Google'));
+        expect(router.routeInformationProvider.value.uri.path, '/ai-assistant');
+        if (size.width < 820) {
+          await _tap(tester, find.byTooltip('Show conversation history'));
+        }
+        expect(find.text('Recent conversations'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      }
+    },
+  );
+
+  testWidgets('direct guest AI links wait for authentication', (tester) async {
+    final router = await _launch(tester, '/ai-assistant');
+    expect(router.routeInformationProvider.value.uri.path, '/login');
+    expect(find.text('Welcome back.'), findsOneWidget);
+    expect(find.text('Recent conversations'), findsNothing);
+
+    await _tap(tester, find.text('Continue with Google'));
+    expect(router.routeInformationProvider.value.uri.path, '/ai-assistant');
+    expect(find.text('Recent conversations'), findsOneWidget);
   });
 
   testWidgets('validated PDF submission flows through to profile on mobile', (
@@ -186,13 +255,13 @@ void main() {
 
     router.go('/');
     await tester.pumpAndSettle();
-    final account = find.byTooltip('Account menu: Demo user');
+    final account = find.byTooltip('Account menu: Study Student');
     await _tap(tester, account);
-    await _tap(tester, find.text('Switch demo role'));
+    await _tap(tester, find.text('Switch account'));
     await _tap(tester, find.text('Admin'));
     expect(find.text('Continue with Google'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
-    await _tap(tester, find.text('Cancel'));
+    await _tap(tester, find.text('Continue as guest'));
     await session.auth.signInAsAdministrator();
     router.go('/admin');
     await tester.pumpAndSettle();
@@ -204,6 +273,8 @@ void main() {
     );
 
     await _tap(tester, find.byTooltip('Return to student platform').first);
+    await _tap(tester, find.text('Sign in'));
+    await _tap(tester, find.text('Continue with Google'));
     await _tap(tester, account);
     await _tap(tester, find.text('Student profile'));
     expect(find.text('Pending review'), findsOneWidget);
@@ -214,7 +285,7 @@ void main() {
     await _tap(tester, find.text('Sign out'));
     expect(session.auth.role, isNull);
     await _tap(tester, find.text('Sign in'));
-    await _tap(tester, find.text('Continue as user'));
+    await _tap(tester, find.text('Continue with Google'));
     expect(session.auth.role, MockRole.user);
     expect(tester.takeException(), isNull);
   });
@@ -222,7 +293,7 @@ void main() {
   testWidgets('profile edits persist across logout and sign-in', (
     tester,
   ) async {
-    await _launch(
+    final router = await _launch(
       tester,
       '/profile',
       signedIn: true,
@@ -236,8 +307,13 @@ void main() {
     expect(find.text('NSUT'), findsOneWidget);
     await _tap(tester, find.text('Log out'));
     expect(find.text('Asha Sharma'), findsNothing);
-    await _tap(tester, find.text('Choose account and continue'));
-    await _tap(tester, find.text('Continue as user'));
+    expect(router.routeInformationProvider.value.uri.path, '/');
+    expect(find.text('Sign in'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsNothing);
+    router.go('/profile');
+    await tester.pumpAndSettle();
+    expect(find.text('Asha Sharma'), findsNothing);
+    await _tap(tester, find.text('Continue with Google'));
     expect(find.text('Asha Sharma'), findsOneWidget);
     expect(find.text('NSUT'), findsOneWidget);
   });

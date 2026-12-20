@@ -44,6 +44,7 @@ class SavedSessionState extends State<SavedSession> {
     _preferences,
     () => auth.userId,
     contributions,
+    identity: () => auth.identity,
   );
   late final ai = MockAIRepository(() => auth.userId);
   late final SavedResourceRepository repository = MockSavedResourceRepository(
@@ -80,9 +81,13 @@ class SavedSessionState extends State<SavedSession> {
     }
   }
 
+  String? _savedOwner;
   Future<void> _refresh() async {
     final user = auth.userId;
-    if (user == null && mounted) setState(() => savedIds = {});
+    if (user != _savedOwner && mounted) {
+      _savedOwner = user;
+      setState(() => savedIds = {});
+    }
     try {
       final ids = user == null ? <String>{} : await repository.read(user);
       if (mounted && auth.userId == user) setState(() => savedIds = ids);

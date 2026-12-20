@@ -15,6 +15,7 @@ const institutionAccessStore = new PostgresInstitutionAccessStore(pool);
 const google = new GoogleTokenVerifier(
   config.googleClientIds,
   config.googleClientSecret,
+  config.nodeEnv === "development",
 );
 const auth = new AuthService(
   store,
