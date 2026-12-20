@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../data/models/academic_resource.dart';
 import '../../data/repositories/academic_repository.dart';
 import '../../data/repositories/resource_repository.dart';
 import '../../shared/widgets/resources/resource_grid.dart';
@@ -83,19 +84,209 @@ class SavedResourcesPage extends StatelessWidget {
                   ),
                 )
               else
-                ResourceGrid(
+                _Collection(
+                  key: ValueKey(session.auth.userId),
                   resources: resources,
-                  showStars: true,
-                  details: (resource) {
-                    final offering = const AcademicRepository().offeringById(
-                      resource.subjectOfferingId,
-                    )!;
-                    return '${offering.subject.title} · ${offering.institution} · Semester ${offering.semester}';
-                  },
-                  onOpen: (resource) => context.go(readerPath(resource.id)),
                 ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Collection extends StatefulWidget {
+  const _Collection({super.key, required this.resources});
+  final List<AcademicResource> resources;
+
+  @override
+  State<_Collection> createState() => _CollectionState();
+}
+
+class _CollectionState extends State<_Collection> {
+  String? subject;
+  AcademicResourceType? type;
+
+  @override
+  void didUpdateWidget(_Collection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Drop only selections that disappeared from the full collection.
+    if (!widget.resources.any((r) => r.subjectOfferingId == subject)) {
+      subject = null;
+    }
+    if (!widget.resources.any((r) => r.type == type)) type = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final subjects = <String?, String>{null: 'All subjects'};
+    final types = <AcademicResourceType?, String>{null: 'All types'};
+    for (final resource in widget.resources) {
+      subjects.putIfAbsent(resource.subjectOfferingId, () {
+        final offering = const AcademicRepository().offeringById(
+          resource.subjectOfferingId,
+        )!;
+        return '${offering.institution} · ${offering.subject.title}';
+      });
+      types[resource.type] = switch (resource.type) {
+        AcademicResourceType.notes => 'Notes',
+        AcademicResourceType.pyq => 'Question paper',
+        AcademicResourceType.lab => 'Lab',
+      };
+    }
+    final matches = widget.resources
+        .where(
+          (r) =>
+              (subject == null || r.subjectOfferingId == subject) &&
+              (type == null || r.type == type),
+        )
+        .toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final wrap =
+                constraints.maxWidth <
+                300 * MediaQuery.textScalerOf(context).scale(13) / 13;
+            final count = Text(
+              '${matches.length} ${matches.length == 1 ? "resource" : "resources"}',
+              style: AppTypography.body.copyWith(
+                color: AppColors.muted,
+                fontSize: 13,
+              ),
+            );
+            // Cap the type menu against the space left after the count.
+            final controls = LayoutBuilder(
+              builder: (context, available) => Row(
+                children: [
+                  Flexible(
+                    child: _Filter<String>(
+                      options: subjects,
+                      value: subject,
+                      onChanged: (value) => setState(() => subject = value),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: (available.maxWidth - 12) * .48,
+                    ),
+                    child: _Filter<AcademicResourceType>(
+                      options: types,
+                      value: type,
+                      onChanged: (value) => setState(() => type = value),
+                    ),
+                  ),
+                ],
+              ),
+            );
+            if (wrap) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [controls, const SizedBox(height: 8), count],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: controls),
+                const SizedBox(width: 12),
+                count,
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 20),
+        if (matches.isEmpty)
+          _SavedMessage(
+            title: 'No matching resources',
+            detail: 'Try a different subject or resource type.',
+            action: FilledButton(
+              onPressed: () => setState(() {
+                subject = null;
+                type = null;
+              }),
+              child: const Text('Clear filters'),
+            ),
+          )
+        else
+          ResourceGrid(
+            resources: matches,
+            showStars: true,
+            details: (resource) {
+              final offering = const AcademicRepository().offeringById(
+                resource.subjectOfferingId,
+              )!;
+              return '${offering.subject.title} · ${offering.institution} · Semester ${offering.semester}';
+            },
+            onOpen: (resource) => context.go(readerPath(resource.id)),
+          ),
+      ],
+    );
+  }
+}
+
+class _Filter<T extends Object> extends StatelessWidget {
+  const _Filter({
+    required this.options,
+    required this.value,
+    required this.onChanged,
+  });
+  final Map<T?, String> options;
+  final T? value;
+  final ValueChanged<T?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = AppTypography.body.copyWith(
+      fontSize: 13,
+      color: AppColors.text,
+    );
+    // Return the entry so selecting "All" is distinct from dismissing the menu.
+    return PopupMenuButton<MapEntry<T?, String>>(
+      tooltip: options[null],
+      color: AppColors.elevated,
+      position: PopupMenuPosition.under,
+      borderRadius: const BorderRadius.all(Radius.circular(40)),
+      onSelected: (entry) => onChanged(entry.key),
+      itemBuilder: (_) => [
+        for (final entry in options.entries)
+          PopupMenuItem(
+            value: entry,
+            child: Text(
+              entry.value,
+              style: entry.key == value
+                  ? style.copyWith(color: AppColors.accent)
+                  : style,
+            ),
+          ),
+      ],
+      child: Ink(
+        decoration: const ShapeDecoration(
+          color: AppColors.surface,
+          shape: StadiumBorder(side: BorderSide(color: AppColors.border)),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                options[value]!,
+                style: style,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 4),
+            const Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 16,
+              color: AppColors.accent,
+            ),
+          ],
         ),
       ),
     );
