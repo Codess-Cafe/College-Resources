@@ -117,7 +117,9 @@ class _SubjectSearchFieldState extends State<SubjectSearchField> {
     _dropdown.hide();
     _focus.unfocus();
     final path = '/subjects/${offering.id}';
-    if (GoRouterState.of(context).uri.path != path) context.push(path);
+    if (GoRouterState.of(context).uri.path != path) {
+      context.push(path, extra: 'subject-search');
+    }
   }
 
   void _submit() {

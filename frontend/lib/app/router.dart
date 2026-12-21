@@ -160,6 +160,7 @@ GoRouter createRouter({PdfSource pdfSource = bundledPdf, MockAuth? auth}) {
               return offering == null
                   ? const NotFoundPage()
                   : _RememberOffering(
+                      fromSearch: state.extra == 'subject-search',
                       offering: offering,
                       child: SubjectWorkspace(
                         key: ValueKey((id, tab)),
@@ -274,7 +275,12 @@ class _ContributorWorkspace extends StatelessWidget {
 /// Remembers the college, branch and semester of the open subject, so the
 /// header search and the home page can start from it.
 class _RememberOffering extends StatefulWidget {
-  const _RememberOffering({required this.offering, required this.child});
+  const _RememberOffering({
+    required this.offering,
+    required this.child,
+    required this.fromSearch,
+  });
+  final bool fromSearch;
 
   final SubjectOffering offering;
   final Widget child;
@@ -300,11 +306,13 @@ class _RememberOfferingState extends State<_RememberOffering> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final offering = widget.offering;
-      SavedSession.maybeOf(context)?.academicContext.set(
+      final academic = SavedSession.maybeOf(context)?.academicContext;
+      academic?.set(
         institution: offering.institution,
         branch: offering.branch,
         semester: offering.semester,
       );
+      if (widget.fromSearch) academic?.recordSearch(offering);
     });
   }
 

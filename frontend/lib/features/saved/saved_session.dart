@@ -71,9 +71,11 @@ class SavedSessionState extends State<SavedSession> {
 
   Future<void> _restore() async {
     try {
+      _savedOwner = auth.userId;
+      await academicContext.restore(user: _savedOwner);
+      if (!mounted) return;
       await const ResourceRepository().restore(_preferences);
       await auth.restore();
-      await academicContext.restore();
     } catch (_) {
       if (mounted) setState(() => unavailable = true);
     } finally {
@@ -86,6 +88,7 @@ class SavedSessionState extends State<SavedSession> {
     final user = auth.userId;
     if (user != _savedOwner && mounted) {
       _savedOwner = user;
+      academicContext.restore(user: user);
       setState(() => savedIds = {});
     }
     try {

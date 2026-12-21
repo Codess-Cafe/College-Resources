@@ -130,7 +130,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     expect(adapter.loggedOut, isTrue);
     expect(auth.role, isNull);
-    expect(find.text('Find your subjects.'), findsOneWidget);
+    expect(find.text('What are we studying?'), findsOneWidget);
   });
 
   testWidgets('admin login requests admin authorization from the backend', (
