@@ -1,0 +1,25 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: college-postgres
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: local_password
+      POSTGRES_DB: college_resources
+
+    ports:
+      - "5433:5432"
+
+    volumes:
+      - college_postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d college_resources"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  college_postgres_data:
