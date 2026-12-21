@@ -28,15 +28,6 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
-  bool _paused = false;
-  bool _silkAvailable = false;
-
-  @override
-  void didUpdateWidget(covariant AppShell oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.path != '/') _silkAvailable = false;
-  }
-
   /// Pages that already know the college, or are not about subjects, have no
   /// header search.
   bool get _hidesSearch =>
@@ -65,8 +56,8 @@ class _AppShellState extends State<AppShell> {
             children: [
               if (home)
                 SilkBackground(
-                  animate: !_paused && !reducedMotion,
-                  onAvailable: () => setState(() => _silkAvailable = true),
+                  animate: !reducedMotion,
+                  onAvailable: () {},
                   child: _page(
                     home,
                     compact,
@@ -172,20 +163,6 @@ class _AppShellState extends State<AppShell> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (_silkAvailable && !reducedMotion)
-                          IconButton(
-                            tooltip: _paused
-                                ? 'Resume background motion'
-                                : 'Pause background motion',
-                            color: AppColors.muted,
-                            onPressed: () => setState(() => _paused = !_paused),
-                            icon: Icon(
-                              _paused
-                                  ? Icons.play_arrow_outlined
-                                  : Icons.pause_rounded,
-                              size: 20,
-                            ),
-                          ),
                         Flexible(child: _HomeAccountButton(compact: compact)),
                       ],
                     ),
