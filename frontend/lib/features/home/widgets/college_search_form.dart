@@ -13,7 +13,8 @@ import '../../saved/saved_session.dart';
 import '../../search/screens/search_screen.dart';
 
 class CollegeSearchForm extends StatefulWidget {
-  const CollegeSearchForm({super.key});
+  const CollegeSearchForm({super.key, this.onInstitutionSelected});
+  final ValueChanged<String>? onInstitutionSelected;
 
   @override
   State<CollegeSearchForm> createState() => _CollegeSearchFormState();
@@ -51,7 +52,7 @@ class _CollegeSearchFormState extends State<CollegeSearchForm> {
   /// Starts from the college, branch and semester the student used last.
   void _adopt() {
     final saved = _context;
-    if (_touched || saved == null || !saved.isSet) return;
+    if (_touched || saved == null || saved.institution == null) return;
     if (saved.institution == _institution &&
         saved.branch == _branch &&
         saved.semester == _semester) {
@@ -87,6 +88,7 @@ class _CollegeSearchFormState extends State<CollegeSearchForm> {
         branch: _branch!,
         semester: _semester,
       );
+      widget.onInstitutionSelected?.call(_institution!);
       _results.show();
     } else {
       _results.hide();

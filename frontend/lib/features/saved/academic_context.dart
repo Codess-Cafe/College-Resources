@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/repositories/academic_repository.dart';
+import '../../data/models/subject_offering.dart';
 
 /// The college, branch and semester the student last worked in.
 ///
@@ -12,10 +13,49 @@ import '../../data/repositories/academic_repository.dart';
 class AcademicContext extends ChangeNotifier {
   AcademicContext(this._preferences);
 
-  static const _key = 'academic-context';
+  String _key = 'academic-context';
   static const _catalogue = AcademicRepository();
 
   final Future<SharedPreferences> _preferences;
+  SharedPreferences? _storage;
+  String _historyKey(String institution) =>
+      'recent-subjects:$_key:$institution';
+
+  List<SubjectOffering> get recent {
+    final school = _institution;
+    if (school == null) return [];
+    try {
+      final ids = _storage?.getStringList(_historyKey(school)) ?? [];
+      return ids
+          .toSet()
+          .map(_catalogue.offeringById)
+          .whereType<SubjectOffering>()
+          .where((item) => item.institution == school)
+          .take(2)
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> recordSearch(SubjectOffering item) async {
+    if (item.institution != _institution) return;
+    final key = _historyKey(item.institution);
+    try {
+      final storage = _storage ??= await _preferences;
+      if (_disposed ||
+          key != _historyKey(item.institution) ||
+          item.institution != _institution) {
+        return;
+      }
+      final ids = {item.id, ...recent.map((entry) => entry.id)};
+      await storage.setStringList(key, ids.take(2).toList());
+      if (!_disposed) notifyListeners();
+    } catch (_) {
+      // History is optional when browser storage is unavailable.
+    }
+  }
+
   String? _institution;
   String? _branch;
   int? _semester;
@@ -36,15 +76,26 @@ class AcademicContext extends ChangeNotifier {
 
   static bool _valid(String? institution, String? branch, int? semester) =>
       institution != null &&
-      branch != null &&
       _catalogue.institutions.contains(institution) &&
-      _catalogue.programmes(institution).contains(branch) &&
+      (branch == null
+          ? semester == null
+          : _catalogue.programmes(institution).contains(branch)) &&
       (semester == null || (semester >= 1 && semester <= 8));
 
-  Future<void> restore() async {
+  Future<void> restore({String? user}) async {
+    final key = user == null ? 'academic-context' : 'academic-context:$user';
+    if (_key != key) {
+      _key = key;
+      _institution = null;
+      _branch = null;
+      _semester = null;
+      _restored = false;
+      notifyListeners();
+    }
     try {
-      final stored = (await _preferences).getString(_key);
-      if (stored != null && !isSet) {
+      _storage = await _preferences;
+      final stored = _storage!.getString(key);
+      if (stored != null && _institution == null && key == _key) {
         final data = jsonDecode(stored) as Map<String, dynamic>;
         final institution = data['institution'] as String?;
         final branch = data['branch'] as String?;
@@ -58,6 +109,7 @@ class AcademicContext extends ChangeNotifier {
     } catch (_) {
       // Saved data is only a convenience. Start empty when it is unreadable.
     }
+    if (key != _key || _disposed) return;
     _restored = true;
     notifyListeners();
   }
@@ -65,7 +117,7 @@ class AcademicContext extends ChangeNotifier {
   /// Remembers a selection. Unknown colleges or branches are ignored.
   Future<void> set({
     required String institution,
-    required String branch,
+    String? branch,
     int? semester,
   }) async {
     if (!_valid(institution, branch, semester)) return;
@@ -77,10 +129,11 @@ class AcademicContext extends ChangeNotifier {
     _institution = institution;
     _branch = branch;
     _semester = semester;
+    final key = _key;
     notifyListeners();
     try {
       await (await _preferences).setString(
-        _key,
+        key,
         jsonEncode({
           'institution': institution,
           'branch': branch,
@@ -93,13 +146,21 @@ class AcademicContext extends ChangeNotifier {
   }
 
   Future<void> clear() async {
-    if (!isSet) return;
+    if (_institution == null) return;
+    final key = _key;
     _institution = null;
     _branch = null;
     _semester = null;
     notifyListeners();
     try {
-      await (await _preferences).remove(_key);
+      await (await _preferences).remove(key);
     } catch (_) {}
+  }
+
+  bool _disposed = false;
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 }

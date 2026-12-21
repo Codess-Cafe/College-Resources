@@ -98,6 +98,7 @@ void main() {
     }
 
     await tap('Back to home');
+    await tap('Browse by semester');
     await tap("Can't find yours? Request it here.");
     await tap('Continue with Google');
     expect(find.text('Request your college'), findsOneWidget);

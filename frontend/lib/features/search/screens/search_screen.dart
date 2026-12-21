@@ -151,7 +151,10 @@ class SearchScreen extends StatelessWidget {
                       '${offering.branch} · Semester ${offering.semester}',
                     ),
                     trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => context.push('/subjects/${offering.id}'),
+                    onTap: () => context.push(
+                      '/subjects/${offering.id}',
+                      extra: 'subject-search',
+                    ),
                   ),
             ],
           ),

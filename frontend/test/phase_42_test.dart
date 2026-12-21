@@ -110,7 +110,10 @@ void main() {
     expect(find.text('Continue with Google'), findsOneWidget);
     await _tap(tester, find.text('Admin'));
     expect(find.text('Continue with Google'), findsOneWidget);
-    expect(find.byType(TextField), findsNothing);
+    expect(
+      find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)),
+      findsNothing,
+    );
     expect(find.text('Continue as admin'), findsNothing);
   });
 
@@ -169,7 +172,7 @@ void main() {
 
         await _tap(tester, find.text('Continue as guest'));
         expect(router.routeInformationProvider.value.uri.path, '/');
-        expect(find.text('Find your subjects.'), findsOneWidget);
+        expect(find.text('What are we studying?'), findsOneWidget);
 
         await _tap(tester, find.byTooltip('AI Assistant'));
         await _tap(tester, find.text('Continue with Google'));
@@ -260,7 +263,10 @@ void main() {
     await _tap(tester, find.text('Switch account'));
     await _tap(tester, find.text('Admin'));
     expect(find.text('Continue with Google'), findsOneWidget);
-    expect(find.byType(TextField), findsNothing);
+    expect(
+      find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)),
+      findsNothing,
+    );
     await _tap(tester, find.text('Continue as guest'));
     await session.auth.signInAsAdministrator();
     router.go('/admin');
