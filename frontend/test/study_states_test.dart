@@ -139,11 +139,16 @@ void main() {
       password: 'contributor123',
     );
     await tester.pumpAndSettle();
-    expect(find.text('Contributor dashboard'), findsOneWidget);
+    expect(find.text('Contributor dashboard'), findsNothing);
+    expect(find.byTooltip('Contributions'), findsOneWidget);
     router.go('/saved');
     await tester.pumpAndSettle();
-    expect(find.text('Contributor dashboard'), findsOneWidget);
+    expect(find.text('Contributor dashboard'), findsNothing);
+    expect(find.byTooltip('Contributions'), findsOneWidget);
     await auth.signInAsUser();
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Contributions'), findsNothing);
+    router.go('/contributions');
     await tester.pumpAndSettle();
     expect(find.byType(HomeScreen), findsOneWidget);
   });
@@ -363,18 +368,24 @@ void main() {
     expect(find.text('Try again'), findsNothing);
   });
 
-  testWidgets('profile retrieval fails, retries and shows empty history', (
-    tester,
-  ) async {
-    const key = 'student-profile:codess-demo-student';
-    await launch(tester, '/profile', signedIn: true, values: {key: 'invalid'});
-    expect(find.byType(StudyErrorState), findsOneWidget);
-    await (await SharedPreferences.getInstance()).remove(key);
-    await tester.tap(find.text('Try again'));
-    await tester.pump();
-    expect(find.byType(StudyLoading), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('No contributions yet.'), findsOneWidget);
-    expect(find.text('Contribute a resource'), findsOneWidget);
-  });
+  testWidgets(
+    'profile retrieval fails, retries and hides student contribution history',
+    (tester) async {
+      const key = 'student-profile:codess-demo-student';
+      await launch(
+        tester,
+        '/profile',
+        signedIn: true,
+        values: {key: 'invalid'},
+      );
+      expect(find.byType(StudyErrorState), findsOneWidget);
+      await (await SharedPreferences.getInstance()).remove(key);
+      await tester.tap(find.text('Try again'));
+      await tester.pump();
+      expect(find.byType(StudyLoading), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('No contributions yet.'), findsNothing);
+      expect(find.text('Contribute a resource'), findsNothing);
+    },
+  );
 }

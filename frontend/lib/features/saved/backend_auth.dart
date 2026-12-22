@@ -15,6 +15,10 @@ const _defaultApiBaseUrl = String.fromEnvironment(
 );
 const _googleServerClientId = String.fromEnvironment('GOOGLE_SERVER_CLIENT_ID');
 
+Uri resourcePdfUri(String id) => Uri.parse(
+  '${_defaultApiBaseUrl.replaceFirst(RegExp(r'/$'), '')}/resources/${Uri.encodeComponent(id)}/pdf',
+);
+
 class BackendAuthenticationAdapter
     implements
         GoogleIdTokenAuthenticationAdapter,
@@ -109,7 +113,9 @@ class BackendAuthenticationAdapter
       'user' => MockRole.user,
       _ => throw const AuthException('Unsupported Google sign-in role.'),
     };
-    if (identity.role != expectedRole) {
+    if (identity.role != expectedRole &&
+        !(expectedRole == MockRole.user &&
+            identity.role == MockRole.contributor)) {
       throw const AuthException(
         'The server did not authorize the requested account role.',
       );
@@ -181,6 +187,7 @@ class BackendAuthenticationAdapter
       throw const AuthException('Unsupported authenticated API path.');
     }
     final response = await _send(method, path, body: body);
+    if (path.endsWith("/pdf")) return response.bodyBytes;
     if (response.body.isEmpty) return null;
     try {
       return jsonDecode(response.body);
@@ -307,7 +314,13 @@ class BackendAuthenticationAdapter
     }
     final streamed = await _client
         .send(request)
-        .timeout(const Duration(seconds: 15));
+        .timeout(
+          Duration(
+            seconds: path.endsWith('/pdf') || path == '/contributions'
+                ? 30
+                : 15,
+          ),
+        );
     final response = await http.Response.fromStream(streamed);
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return response;

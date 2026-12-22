@@ -62,7 +62,9 @@ class MockProfileRepository implements ProfileRepository {
     final data = stored == null
         ? <String, dynamic>{}
         : jsonDecode(stored) as Map<String, dynamic>;
-    final points = await _contributions.pointsMine();
+    final points = identity?.call()?.role.name == 'user'
+        ? 0
+        : await _contributions.pointsMine();
     if (_user != user) throw StateError('The active session changed.');
     final account = identity?.call();
     return Profile(

@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../data/models/contribution.dart';
+import '../../data/models/mock_role.dart';
 import '../../data/repositories/academic_repository.dart';
 import '../../data/repositories/profile_repository.dart';
 import '../../shared/widgets/student_page.dart';
@@ -23,11 +24,12 @@ class ProfilePage extends StatelessWidget {
           const StudyHeading('Your ', 'profile.'),
           const SizedBox(height: 26),
           if (user == null)
-            const StudentSignIn(
-              message: 'Sign in to view your profile and contribution history.',
-            )
+            const StudentSignIn(message: 'Sign in to view your profile.')
           else
-            _Dashboard(key: ValueKey(user), session: session),
+            _Dashboard(
+              key: ValueKey((user, session.auth.role)),
+              session: session,
+            ),
         ],
       ),
     );
@@ -48,7 +50,9 @@ class _DashboardState extends State<_Dashboard> {
 
   Future<(Profile, List<ContributionEntry>)> _load() => (
     widget.session.profiles.getMe(),
-    widget.session.contributions.listMine(),
+    widget.session.auth.role == MockRole.contributor
+        ? widget.session.contributions.listMine()
+        : Future.value(<ContributionEntry>[]),
   ).wait;
 
   Future<void> _edit(Profile profile) async {
@@ -95,7 +99,7 @@ class _DashboardState extends State<_Dashboard> {
       if (!snapshot.hasData) {
         return const StudyLoading(
           compact: true,
-          message: 'Loading your profile and contributions.',
+          message: 'Loading your profile.',
         );
       }
       final (profile, entries) = snapshot.data!;
@@ -165,75 +169,79 @@ class _DashboardState extends State<_Dashboard> {
             ),
           ),
           const SizedBox(height: 16),
-          Text(
-            widget.session.auth.hasStudentApi
-                ? 'Contribution history and points are retrieved from your account.'
-                : 'Contribution history and simulated points are stored on this device only.',
-          ),
-          const SizedBox(height: 8),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              const spacing = 10.0;
-              final columns = constraints.maxWidth < 550 ? 2 : 4;
-              final width =
-                  (constraints.maxWidth - spacing * (columns - 1)) / columns;
-              return Wrap(
-                spacing: spacing,
-                runSpacing: spacing,
-                children: [
-                  for (final (label, value) in [
-                    ('Total contributions', entries.length),
-                    ('Approved', count(ContributionStatus.approved)),
-                    ('Pending', count(ContributionStatus.pending)),
-                    ('Contribution points', profile.points),
-                  ])
-                    SizedBox(
-                      width: width,
-                      child: StudentSurface(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '$value',
-                              style: Theme.of(context).textTheme.headlineSmall,
-                            ),
-                            Text(
-                              label,
-                              style: const TextStyle(color: AppColors.muted),
-                            ),
-                          ],
+          if (widget.session.auth.role == MockRole.contributor) ...[
+            Text(
+              widget.session.auth.hasStudentApi
+                  ? 'Contribution history and points are retrieved from your account.'
+                  : 'Contribution history and simulated points are stored on this device only.',
+            ),
+            const SizedBox(height: 8),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                const spacing = 10.0;
+                final columns = constraints.maxWidth < 550 ? 2 : 4;
+                final width =
+                    (constraints.maxWidth - spacing * (columns - 1)) / columns;
+                return Wrap(
+                  spacing: spacing,
+                  runSpacing: spacing,
+                  children: [
+                    for (final (label, value) in [
+                      ('Total contributions', entries.length),
+                      ('Approved', count(ContributionStatus.approved)),
+                      ('Pending', count(ContributionStatus.pending)),
+                      ('Contribution points', profile.points),
+                    ])
+                      SizedBox(
+                        width: width,
+                        child: StudentSurface(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '$value',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .headlineSmall,
+                              ),
+                              Text(
+                                label,
+                                style: const TextStyle(color: AppColors.muted),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 26),
-          Text(
-            'My contributions',
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          const SizedBox(height: 10),
-          if (entries.isEmpty)
-            StudyEmptyState(
-              inline: true,
-              eyebrow: 'CONTRIBUTION HISTORY',
-              heading: 'No contributions',
-              emphasis: 'yet.',
-              description:
-                  'Your submissions and moderator feedback will appear here.',
-              actionLabel: 'Contribute a resource',
-              onAction: () => context.go('/contributions'),
-            )
-          else ...[
-            for (final entry in entries) _ContributionRow(entry),
-            const SizedBox(height: 14),
-            FilledButton(
-              onPressed: () => context.go('/contributions'),
-              child: const Text('Contribute a resource'),
+                  ],
+                );
+              },
             ),
+            const SizedBox(height: 26),
+            Text(
+              'My contributions',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 10),
+            if (entries.isEmpty)
+              StudyEmptyState(
+                inline: true,
+                eyebrow: 'CONTRIBUTION HISTORY',
+                heading: 'No contributions',
+                emphasis: 'yet.',
+                description:
+                    'Your submissions and moderator feedback will appear here.',
+                actionLabel: 'Contribute a resource',
+                onAction: () => context.go('/contributions'),
+              )
+            else ...[
+              for (final entry in entries) _ContributionRow(entry),
+              const SizedBox(height: 14),
+              FilledButton(
+                onPressed: () => context.go('/contributions'),
+                child: const Text('Contribute a resource'),
+              ),
+            ],
           ],
         ],
       );

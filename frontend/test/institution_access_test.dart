@@ -190,8 +190,8 @@ void main() {
   testWidgets('contributors request access and see pending status', (
     tester,
   ) async {
-    final (:auth, :api) = await signedIn('contributor');
-    addTearDown(auth.dispose);
+    final (:auth, :api) = await signedIn('user');
+
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(body: ContributorInstituteAccessSection(auth: auth)),
@@ -210,6 +210,8 @@ void main() {
     await tester.ensureVisible(find.text('Institute access requests'));
     await tester.pumpAndSettle();
     expect(find.text('Pending'), findsWidgets);
+    await tester.pumpWidget(const SizedBox.shrink());
+    auth.dispose();
     expect(tester.takeException(), isNull);
   });
 
@@ -217,7 +219,7 @@ void main() {
     tester,
   ) async {
     final (:auth, :api) = await signedIn('admin');
-    addTearDown(auth.dispose);
+
     api.requests['request-1'] = {
       'id': 'request-1',
       'contributorId': 'contributor-1',
@@ -259,6 +261,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(api.assignments.values.single['status'], 'revoked');
+    await tester.pumpWidget(const SizedBox.shrink());
+    auth.dispose();
     expect(tester.takeException(), isNull);
   });
 }
