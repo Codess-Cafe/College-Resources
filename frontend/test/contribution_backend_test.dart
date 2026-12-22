@@ -24,7 +24,7 @@ class _StudentApi
     required String accountIntent,
   }) async => AuthenticatedIdentity(
     id: 'student-id',
-    role: MockRole.user,
+    role: MockRole.contributor,
     expiresAt: DateTime.now().add(const Duration(minutes: 15)),
   );
 
@@ -59,6 +59,9 @@ class _StudentApi
           'Academic catalogue is unavailable.',
           statusCode: 503,
         );
+      }
+      if (body?['sourceType'] == 'drive') {
+        return {..._contribution, ...?body, 'uploadId': null};
       }
       return _contribution;
     }
@@ -119,7 +122,11 @@ void main() {
 
       final repository = BackendContributionRepository(auth);
       final ticket = await repository.createUpload(
-        const UploadRequest(fileName: 'notes.pdf', sizeBytes: 8),
+        const UploadRequest(
+          fileName: 'notes.pdf',
+          sizeBytes: 8,
+          institutionId: 'institution-id',
+        ),
       );
       final progress = <(int, int)>[];
       await repository.uploadPdf(
@@ -190,6 +197,42 @@ void main() {
         ),
       );
       expect(api.requests, hasLength(1));
+    },
+  );
+
+  test(
+    'Drive submission preserves the sharing link without an upload ticket',
+    () async {
+      final api = _StudentApi();
+      final auth = MockAuth(
+        SharedPreferences.getInstance(),
+        authentication: api,
+      );
+      addTearDown(auth.dispose);
+      await auth.signInWithGoogleIdToken('fixture', accountIntent: 'user');
+      final link = Uri.parse(
+        'https://drive.google.com/file/d/ExamplePdf123/view?usp=sharing',
+      );
+      final entry = await BackendContributionRepository(auth).submit(
+        SubmissionRequest(
+          uploadId: '',
+          institutionId: 'institution-id',
+          sourceUrl: link,
+          title: 'Question paper',
+          courseId: 'course-id',
+          type: AcademicResourceType.pyq,
+          format: ResourceFormat.typed,
+          rightsDeclaration: true,
+          rightsBasis: 'Original',
+        ),
+        exam: const ExamDetails(2025, 'Final', true),
+      );
+      expect(api.requests.single.$2, '/contributions');
+      expect(api.requests.single.$3!.containsKey('uploadId'), isFalse);
+      expect(entry.request.sourceUrl, link);
+      expect(entry.exam?.year, 2025);
+      expect(entry.request.institutionId, 'institution-id');
+      expect(api.uploadedBytes, 0);
     },
   );
 

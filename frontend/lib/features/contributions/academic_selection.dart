@@ -9,12 +9,16 @@ class AcademicSelection extends StatefulWidget {
     super.key,
     required this.onCourse,
     this.initialCourse,
+    this.institution,
+    this.showInstitution = true,
     this.required = true,
     this.singleColumn = false,
   });
 
   final ValueChanged<SubjectOffering?> onCourse;
   final SubjectOffering? initialCourse;
+  final String? institution;
+  final bool showInstitution;
   final bool required;
   final bool singleColumn;
 
@@ -24,7 +28,8 @@ class AcademicSelection extends StatefulWidget {
 
 class _AcademicSelectionState extends State<AcademicSelection> {
   static const _catalogue = AcademicRepository();
-  late String? _institution = widget.initialCourse?.institution;
+  late String? _institution =
+      widget.institution ?? widget.initialCourse?.institution;
   late String? _branch = widget.initialCourse?.branch;
   late int? _semester = widget.initialCourse?.semester;
   late String? _courseId = widget.initialCourse?.id;
@@ -41,21 +46,22 @@ class _AcademicSelectionState extends State<AcademicSelection> {
   Widget build(BuildContext context) => StudyFields(
     singleColumn: widget.singleColumn,
     children: [
-      StudySelect(
-        label: 'Institution',
-        value: _institution,
-        required: widget.required,
-        options: {for (final name in _catalogue.institutions) name: name},
-        onChanged: (value) {
-          setState(() {
-            _institution = value;
-            _branch = null;
-            _semester = null;
-            _courseId = null;
-          });
-          widget.onCourse(null);
-        },
-      ),
+      if (widget.showInstitution)
+        StudySelect(
+          label: 'Institution',
+          value: _institution,
+          required: widget.required,
+          options: {for (final name in _catalogue.institutions) name: name},
+          onChanged: (value) {
+            setState(() {
+              _institution = value;
+              _branch = null;
+              _semester = null;
+              _courseId = null;
+            });
+            widget.onCourse(null);
+          },
+        ),
       StudySelect(
         label: 'Programme / branch',
         value: _branch,

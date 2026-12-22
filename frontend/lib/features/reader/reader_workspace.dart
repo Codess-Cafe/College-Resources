@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:file_saver/file_saver.dart';
+import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -22,6 +23,7 @@ import 'pdf_thumbnails.dart';
 import 'reader_path.dart';
 import 'reader_resources.dart';
 import '../saved/saved_session.dart';
+import '../saved/backend_auth.dart';
 import '../search/screens/search_screen.dart';
 
 class ReaderWorkspace extends StatefulWidget {
@@ -263,7 +265,17 @@ class _ReaderWorkspaceState extends State<ReaderWorkspace> {
     final resource = widget.resource;
     try {
       late final Uint8List bytes;
-      if (resource.documentReference.startsWith('contribution:')) {
+      if (resource.documentReference.startsWith('contribution:') &&
+          SavedSession.maybeOf(context)?.auth.hasStudentApi == true) {
+        final response = await http
+            .get(resourcePdfUri(resource.id))
+            .timeout(const Duration(seconds: 30));
+        if (response.statusCode != 200 ||
+            response.headers['content-type'] != 'application/pdf') {
+          throw StateError('PDF unavailable');
+        }
+        bytes = response.bodyBytes;
+      } else if (resource.documentReference.startsWith('contribution:')) {
         final contributionId = resource.documentReference.substring(
           'contribution:'.length,
         );
@@ -398,6 +410,7 @@ class _ReaderWorkspaceState extends State<ReaderWorkspace> {
       final reference = item.documentReference;
       if (reference.isEmpty) continue;
       if (reference.startsWith('contribution:') &&
+          SavedSession.maybeOf(context)?.auth.hasStudentApi != true &&
           SavedSession.maybeOf(context)?.contributions.pdfBytesForContribution(
                 reference.substring('contribution:'.length),
               ) ==
@@ -879,6 +892,7 @@ class DriveButton extends StatelessWidget {
                 try {
                   if (await launchUrl(
                     link,
+                    webOnlyWindowName: '_blank',
                     mode: LaunchMode.externalApplication,
                   )) {
                     return;

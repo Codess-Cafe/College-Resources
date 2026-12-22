@@ -359,6 +359,10 @@ class BackendContributionRepository implements ContributionRepository {
 
   @override
   Future<UploadTicket> createUpload(UploadRequest request) async {
+    final institutionId = request.institutionId;
+    if (institutionId == null || institutionId.isEmpty) {
+      throw const AuthException('Select an assigned institution.');
+    }
     final response = await _auth.requestStudentApi(
       'POST',
       '/uploads',
@@ -366,6 +370,7 @@ class BackendContributionRepository implements ContributionRepository {
         'fileName': request.fileName,
         'mimeType': request.mimeType,
         'sizeBytes': request.sizeBytes,
+        'institutionId': institutionId,
       },
     );
     final data = _object(response, 'The upload service returned invalid data.');
@@ -403,7 +408,11 @@ class BackendContributionRepository implements ContributionRepository {
     ExamDetails? exam,
   }) async {
     final body = <String, Object?>{
-      'uploadId': request.uploadId,
+      if (request.uploadId.isEmpty) ...{
+        'sourceType': 'drive',
+        'institutionId': request.institutionId,
+      } else
+        'uploadId': request.uploadId,
       'title': request.title,
       'courseId': request.courseId,
       'type': request.type.name,

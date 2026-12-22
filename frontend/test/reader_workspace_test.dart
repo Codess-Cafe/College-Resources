@@ -414,6 +414,13 @@ void main() {
     expect(prefs.getInt('reader.page.$_first'), 1);
   });
 
+  test('Drive contributions use the published PDF endpoint in pdfrx', () {
+    final source = publishedPdf('resource-123');
+    expect(source.uri.path, endsWith('/resources/resource-123/pdf'));
+    expect(source.uri.host, isNot('drive.google.com'));
+    expect(source.withCredentials, isFalse);
+  });
+
   testWidgets('Drive availability, opacity and tooltip', (tester) async {
     for (final url in [
       null,

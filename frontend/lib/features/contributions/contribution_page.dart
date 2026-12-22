@@ -8,45 +8,110 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../data/models/academic_resource.dart';
 import '../../data/models/contribution.dart';
+import '../../data/models/institution_access.dart';
+import '../../data/repositories/institution_access_repository.dart';
 import '../../data/models/subject_offering.dart';
 import '../saved/mock_auth.dart';
 import '../../shared/widgets/student_page.dart';
+import '../../shared/widgets/study_states.dart';
 import '../saved/saved_session.dart';
 import 'academic_selection.dart';
+import 'institute_access_section.dart';
 
 class ContributionPage extends StatelessWidget {
   const ContributionPage({super.key});
-
   @override
   Widget build(BuildContext context) {
     final session = SavedSession.of(context);
-    final user = session.auth.userId;
-    return StudentPage(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const StudyHeading('Knowledge is better ', 'shared.'),
-          const SizedBox(height: 12),
-          const Text(
-            'Contribute notes, past papers or lab material to help other students.',
-            style: TextStyle(color: AppColors.muted),
+    final user = session.auth.principalId;
+    return FutureBuilder(
+      future: InstitutionAccessRepository(session.auth).listOwnAssignments(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Center(
+            child: Text(
+              'Unable to load institution access. Sign in again or retry later.',
+            ),
+          );
+        }
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final assignments = snapshot.requireData
+            .where((item) => item.status == 'active')
+            .toList();
+        return StudentPage(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const StudyHeading('Knowledge is better ', 'shared.'),
+              const SizedBox(height: 12),
+              const Text(
+                'Submit PDF resources for your assigned institutions.',
+                style: TextStyle(color: AppColors.muted),
+              ),
+              const SizedBox(height: 28),
+              if (session.auth.hasStudentApi)
+                TextButton.icon(
+                  icon: const Icon(Icons.account_balance_outlined),
+                  label: const Text('Manage institution access'),
+                  onPressed: () => showModalBottomSheet<void>(
+                    context: context,
+                    useSafeArea: true,
+                    builder: (_) => Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: ContributorInstituteAccessSection(
+                        auth: session.auth,
+                      ),
+                    ),
+                  ),
+                ),
+              if (user == null)
+                const StudyEmptyState(
+                  inline: true,
+                  eyebrow: 'CONTRIBUTOR ACCESS',
+                  heading: 'Sign in to ',
+                  emphasis: 'continue.',
+                  description: 'Contributor authentication is required.',
+                )
+              else if (assignments.isEmpty)
+                const StudentSurface(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.account_balance_outlined),
+                      SizedBox(height: 12),
+                      Text('No institutions are assigned yet.'),
+                      SizedBox(height: 6),
+                      Text(
+                        'An administrator must assign an institution before you can submit resources.',
+                      ),
+                    ],
+                  ),
+                )
+              else
+                _ContributionForm(
+                  key: ValueKey(user),
+                  assignments: assignments,
+                  onViewHistory: () => context.go('/profile'),
+                ),
+            ],
           ),
-          const SizedBox(height: 28),
-          if (user == null)
-            const StudentSignIn(
-              message:
-                  'Sign in to submit a PDF and follow its moderation status.',
-            )
-          else
-            _ContributionForm(key: ValueKey(user)),
-        ],
-      ),
+        );
+      },
     );
   }
 }
 
 class _ContributionForm extends StatefulWidget {
-  const _ContributionForm({super.key});
+  const _ContributionForm({
+    super.key,
+    required this.assignments,
+    required this.onViewHistory,
+  });
+
+  final List<ContributorInstitutionAssignment> assignments;
+  final VoidCallback onViewHistory;
 
   @override
   State<_ContributionForm> createState() => _ContributionFormState();
@@ -71,8 +136,19 @@ class _ContributionFormState extends State<_ContributionForm> {
   String? _fileError;
   ({UploadRequest request, Uint8List bytes})? _file;
   ContributionEntry? _submitted;
+  bool _drive = true;
+  String _link = '';
   UploadTicket? _uploadedTicket;
   int _formVersion = 0;
+  String? _institutionId;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.assignments.length == 1) {
+      _institutionId = widget.assignments.single.institution.id;
+    }
+  }
 
   @override
   void dispose() {
@@ -163,10 +239,17 @@ class _ContributionFormState extends State<_ContributionForm> {
       _error = !_declared
           ? 'Confirm the rights declaration before submitting.'
           : null;
-      _fileError = file == null ? 'Select a PDF before submitting.' : null;
+      _fileError = !_drive && file == null
+          ? 'Select a PDF before submitting.'
+          : null;
     });
-    if (!valid || file == null || !_declared) return;
+    if (!valid || (!_drive && file == null) || !_declared) return;
     final repository = SavedSession.of(context).contributions;
+    final institutionId = _institutionId;
+    if (institutionId == null) {
+      setState(() => _error = 'Select one of your assigned institutions.');
+      return;
+    }
     final exam = _type == AcademicResourceType.pyq
         ? ExamDetails(
             int.parse(_year.text.trim()),
@@ -174,30 +257,44 @@ class _ContributionFormState extends State<_ContributionForm> {
             _solved,
           )
         : null;
-    setState(() => _progress = 'Preparing private upload…');
+    setState(
+      () => _progress = _drive
+          ? 'Checking Google Drive...'
+          : 'Preparing private upload…',
+    );
     try {
-      var ticket = _uploadedTicket;
-      if (ticket == null || !ticket.expiresAt.isAfter(DateTime.now())) {
-        ticket = await repository.createUpload(file.request);
-        if (!mounted) return;
-        setState(() => _progress = 'Uploading PDF: 0%');
-        await repository.uploadPdf(
-          ticket,
-          _fileChunks(file.bytes),
-          onProgress: (sent, total) {
-            if (mounted) {
-              final percent = total == 0 ? 0 : (sent * 100 ~/ total);
-              setState(() => _progress = 'Uploading PDF: $percent%');
-            }
-          },
-        );
-        _uploadedTicket = ticket;
+      var ticket = _drive ? null : _uploadedTicket;
+      if (!_drive && file != null) {
+        if (ticket == null || !ticket.expiresAt.isAfter(DateTime.now())) {
+          ticket = await repository.createUpload(
+            UploadRequest(
+              fileName: file.request.fileName,
+              sizeBytes: file.request.sizeBytes,
+              institutionId: institutionId,
+            ),
+          );
+          if (!mounted) return;
+          setState(() => _progress = 'Uploading PDF: 0%');
+          await repository.uploadPdf(
+            ticket,
+            _fileChunks(file.bytes),
+            onProgress: (sent, total) {
+              if (mounted) {
+                final percent = total == 0 ? 0 : (sent * 100 ~/ total);
+                setState(() => _progress = 'Uploading PDF: $percent%');
+              }
+            },
+          );
+          _uploadedTicket = ticket;
+        }
       }
       if (!mounted) return;
       setState(() => _progress = 'Submitting for moderation…');
       final entry = await repository.submit(
         SubmissionRequest(
-          uploadId: ticket.uploadId,
+          uploadId: ticket?.uploadId ?? '',
+          institutionId: institutionId,
+          sourceUrl: _link.isEmpty ? null : Uri.parse(_link),
           title: _title.text.trim(),
           courseId: _course!.id,
           type: _type!,
@@ -244,8 +341,12 @@ class _ContributionFormState extends State<_ContributionForm> {
     _examType.clear();
     setState(() {
       _formVersion++;
+      _link = '';
       _submitted = null;
       _uploadedTicket = null;
+      _institutionId = widget.assignments.length == 1
+          ? widget.assignments.single.institution.id
+          : null;
       _course = null;
       _unit = null;
       _type = null;
@@ -273,16 +374,14 @@ class _ContributionFormState extends State<_ContributionForm> {
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 8),
-            Text(
-              '“${entry.request.title}” is awaiting review. You can track its status on your profile.',
-            ),
+            Text('“${entry.request.title}” is awaiting review.'),
             const SizedBox(height: 16),
             Wrap(
               spacing: 10,
               runSpacing: 8,
               children: [
                 FilledButton(
-                  onPressed: () => context.go('/profile'),
+                  onPressed: widget.onViewHistory,
                   child: const Text('View my contributions'),
                 ),
                 OutlinedButton(
@@ -317,7 +416,30 @@ class _ContributionFormState extends State<_ContributionForm> {
                   ),
                 ),
                 const SizedBox(height: 18),
+                StudySelect<String>(
+                  label: 'Assigned institution',
+                  value: _institutionId,
+                  required: true,
+                  options: {
+                    for (final assignment in widget.assignments)
+                      assignment.institution.id: assignment.institution.name,
+                  },
+                  onChanged: (value) => setState(() {
+                    _institutionId = value;
+                    _uploadedTicket = null;
+                    _course = null;
+                    _unit = null;
+                  }),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Academic catalogue integration is pending. Demo course identifiers cannot be submitted as canonical catalogue data.',
+                ),
+                const SizedBox(height: 18),
                 AcademicSelection(
+                  key: ValueKey(_institutionId),
+                  institution: _institutionId,
+                  showInstitution: false,
                   onCourse: (value) => setState(() {
                     _course = value;
                     _unit = null;
@@ -399,7 +521,35 @@ class _ContributionFormState extends State<_ContributionForm> {
                   ],
                 ),
                 const SizedBox(height: 22),
-                _uploadArea(),
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(
+                      value: true,
+                      label: Text('Google Drive (recommended)'),
+                    ),
+                    ButtonSegment(value: false, label: Text('Upload PDF')),
+                  ],
+                  selected: {_drive},
+                  onSelectionChanged: (values) =>
+                      setState(() => _drive = values.single),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  decoration: InputDecoration(
+                    labelText: _drive
+                        ? 'Google Drive file link'
+                        : 'Google Drive link to the same PDF (optional)',
+                    helperText: 'Set access to Anyone with the link. PDF only, up to 20 MB.',
+                    helperMaxLines: 3,
+                  ),
+                  onChanged: (value) => _link = value.trim(),
+                  validator: (_) =>
+                      (!_drive && _link.isEmpty) ||
+                          _link.startsWith('https://drive.google.com/')
+                      ? null
+                      : 'Enter a Google Drive sharing link.',
+                ),
+                if (!_drive) _uploadArea(),
                 const SizedBox(height: 20),
                 TextFormField(
                   controller: _rights,
