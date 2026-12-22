@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pdfrx/pdfrx.dart';
@@ -1148,6 +1150,10 @@ class _ContributionReviewDialog extends StatefulWidget {
 }
 
 class _ContributionReviewDialogState extends State<_ContributionReviewDialog> {
+  late final _preview = widget.session.auth.requestAdminApi(
+    'GET',
+    '/admin/contributions/${widget.entry.contribution.id}/pdf',
+  );
   late final _notes = TextEditingController(
     text: widget.entry.contribution.reviewNotes ?? '',
   );
@@ -1225,12 +1231,23 @@ class _ContributionReviewDialogState extends State<_ContributionReviewDialog> {
                           entry.contributorId == 'codess-demo-student'
                           ? 'Demo user'
                           : entry.contributorId ?? 'Unknown',
-                      'Institution': offering?.institution ?? 'Unavailable',
-                      'Programme': offering?.branch ?? 'Unavailable',
+                      'Institution':
+                          offering?.institution ??
+                          entry.upload.institutionId ??
+                          'Unavailable',
+                      'Programme':
+                          offering?.branch ??
+                          entry.programmeId ??
+                          'Unavailable',
+                      if (entry.semester != null)
+                        'Semester': entry.semester.toString(),
                       'Course':
                           offering?.subject.title ?? entry.request.courseId,
                       'Resource type': entry.request.type.name.toUpperCase(),
                       'Content format': entry.request.format.name,
+                      'Source': entry.request.uploadId.isEmpty
+                          ? 'Google Drive'
+                          : 'Uploaded PDF',
                       'Submitted': entry.contribution.submittedAt
                           .toLocal()
                           .toString(),
@@ -1260,7 +1277,33 @@ class _ContributionReviewDialogState extends State<_ContributionReviewDialog> {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 8),
-                  if (bytes == null)
+                  if (widget.session.auth.hasStudentApi) ...[
+                    const _Notice(
+                      'Publication is unavailable until the academic catalogue and publication services are connected.',
+                    ),
+                    SizedBox(
+                      height: 330,
+                      child: FutureBuilder(
+                        future: _preview,
+                        builder: (context, snapshot) {
+                          if (snapshot.hasError) {
+                            return const _Notice(
+                              'PDF unavailable or changed. Check the source and sharing permissions.',
+                            );
+                          }
+                          if (!snapshot.hasData) {
+                            return const Center(
+                              child: CircularProgressIndicator(),
+                            );
+                          }
+                          return PdfViewer.data(
+                            snapshot.requireData as Uint8List,
+                            sourceName: entry.upload.fileName,
+                          );
+                        },
+                      ),
+                    ),
+                  ] else if (bytes == null)
                     const _Notice(
                       'The uploaded PDF is not retained after restarting the app. Preview and approval are unavailable on this device.',
                     )
@@ -1310,6 +1353,7 @@ class _ContributionReviewDialogState extends State<_ContributionReviewDialog> {
                   OutlinedButton(
                     onPressed:
                         _working ||
+                            widget.session.auth.hasStudentApi ||
                             entry.contribution.status !=
                                 ContributionStatus.pending
                         ? null
