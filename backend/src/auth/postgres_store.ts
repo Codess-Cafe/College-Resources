@@ -29,7 +29,10 @@ const mapUser = (row: UserRow): StoredUser => ({
 
 const userSelect = `
   SELECT u.id, u.email, u.display_name, u.avatar_url,
-         u.institution_id, u.role, u.status
+         u.institution_id, CASE WHEN u.role='contributor' AND NOT EXISTS
+           (SELECT FROM contributor_institution_assignments a JOIN institutions i ON i.id=a.institution_id
+            WHERE a.contributor_id=u.id AND a.status='active' AND i.is_active)
+           THEN 'user' ELSE u.role END AS role, u.status
   FROM users u
 `;
 
@@ -53,6 +56,9 @@ export class PostgresAuthStore implements AuthStore {
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext(lower($1)))", [
+        identity.email,
+      ]);
       const found = await client.query<UserRow>(
         `${userSelect}
          JOIN oauth_accounts oa ON oa.user_id = u.id
@@ -66,27 +72,24 @@ export class PostgresAuthStore implements AuthStore {
       }
 
       const id = newId();
-      const inserted = await client.query<UserRow>(
+      await client.query(
         `INSERT INTO users
           (id, email, display_name, avatar_url, role, status)
-         VALUES ($1, $2, $3, $4, $5, 'active')
-         RETURNING id, email, display_name, avatar_url,
-                   institution_id, role, status`,
-        [
-          id,
-          identity.email,
-          identity.name,
-          identity.picture,
-          intent,
-        ],
+         VALUES ($1, $2, $3, $4, $5, 'active')`,
+        [id, identity.email, identity.name, identity.picture, intent],
       );
       await client.query(
         `INSERT INTO oauth_accounts (id, user_id, provider, provider_account_id)
          VALUES ($1, $2, 'google', $3)`,
         [newId(), id, identity.sub],
       );
+      await client.query("SELECT claim_contributor_invites($1)", [id]);
+      const created = await client.query<UserRow>(
+        `${userSelect} WHERE u.id=$1`,
+        [id],
+      );
       await client.query("COMMIT");
-      return mapUser(inserted.rows[0]);
+      return mapUser(created.rows[0]);
     } catch (error) {
       await client.query("ROLLBACK");
       throw error;

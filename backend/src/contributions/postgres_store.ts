@@ -1,4 +1,5 @@
-import type { Pool, PoolClient } from "pg";
+import { AuthError } from "../auth/errors.js";
+import type { Pool } from "pg";
 import type {
   ContributionRecord,
   ContributionStore,
@@ -11,6 +12,7 @@ import type {
 interface UploadRow {
   id: string;
   contributor_id: string;
+  institution_id: string;
   file_name: string;
   mime_type: string;
   size_bytes: string;
@@ -20,11 +22,12 @@ interface UploadRow {
   expires_at: Date;
 }
 
-interface ContributionRow {
+export interface ContributionRow {
   id: string;
   resource_id: string;
   contributor_id: string;
-  upload_id: string;
+  upload_id: string | null;
+  drive_id: string | null;
   title: string;
   institution_id: string;
   programme_id: string;
@@ -53,6 +56,7 @@ interface ContributionRow {
 const mapUpload = (row: UploadRow): UploadRecord => ({
   id: row.id,
   ownerId: row.contributor_id,
+  institutionId: row.institution_id,
   fileName: row.file_name,
   mimeType: row.mime_type,
   sizeBytes: Number(row.size_bytes),
@@ -62,11 +66,12 @@ const mapUpload = (row: UploadRow): UploadRecord => ({
   expiresAt: row.expires_at,
 });
 
-const mapContribution = (row: ContributionRow): ContributionRecord => ({
+export const mapContribution = (row: ContributionRow): ContributionRecord => ({
   id: row.id,
   resourceId: row.resource_id,
   contributorId: row.contributor_id,
   uploadId: row.upload_id,
+  driveId: row.drive_id,
   title: row.title,
   context: {
     institutionId: row.institution_id,
@@ -99,8 +104,8 @@ const mapContribution = (row: ContributionRow): ContributionRecord => ({
   pointsAwarded: row.points_awarded,
 });
 
-const contributionColumns = `
-  c.id, c.resource_id, c.contributor_id, c.upload_id, c.title,
+export const contributionColumns = `
+  c.id, c.resource_id, c.contributor_id, c.upload_id, c.drive_id, c.title,
   c.institution_id, c.programme_id, c.semester, c.course_id, c.type,
   c.format, c.unit_ids, c.rights_declaration, c.rights_basis,
   c.source_url, c.exam_year, c.exam_type, c.is_solved, c.status,
@@ -111,15 +116,29 @@ const contributionColumns = `
 export class PostgresContributionStore implements ContributionStore {
   constructor(private readonly pool: Pool) {}
 
+  async hasActiveAssignment(
+    contributorId: string,
+    institutionId: string,
+  ): Promise<boolean> {
+    const result = await this.pool.query(
+      `SELECT 1
+       FROM contributor_institution_assignments
+       WHERE contributor_id = $1 AND institution_id = $2 AND status = 'active' AND EXISTS (SELECT FROM institutions WHERE id=$2 AND is_active)`,
+      [contributorId, institutionId],
+    );
+    return result.rowCount === 1;
+  }
+
   async createUpload(upload: UploadRecord): Promise<void> {
-    await this.pool.query(
+    const result = await this.pool.query(
       `INSERT INTO contribution_uploads
-         (id, contributor_id, file_name, mime_type, size_bytes, storage_id,
-          status, expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6, 'created', $7)`,
+         (id, contributor_id, institution_id, file_name, mime_type, size_bytes,
+          storage_id, status, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'created', $8)`,
       [
         upload.id,
         upload.ownerId,
+        upload.institutionId,
         upload.fileName,
         upload.mimeType,
         upload.sizeBytes,
@@ -127,17 +146,25 @@ export class PostgresContributionStore implements ContributionStore {
         upload.expiresAt,
       ],
     );
+    if (result.rowCount !== 1) {
+      throw new Error("Could not create contribution upload ticket.");
+    }
   }
 
-  async getUpload(uploadId: string, ownerId: string): Promise<UploadRecord | null> {
+  async getUpload(
+    uploadId: string,
+    ownerId: string,
+  ): Promise<UploadRecord | null> {
     const result = await this.pool.query<UploadRow>(
-      `SELECT id, contributor_id, file_name, mime_type, size_bytes,
+      `SELECT id, contributor_id, institution_id, file_name, mime_type, size_bytes,
               storage_id, status, sha256, expires_at
        FROM contribution_uploads
        WHERE id = $1 AND contributor_id = $2`,
       [uploadId, ownerId],
     );
-    return result.rows[0] ? mapUpload(result.rows[0]) : null;
+    return result.rows[0] && result.rows[0].institution_id
+      ? mapUpload(result.rows[0])
+      : null;
   }
 
   async completeUpload(
@@ -157,7 +184,11 @@ export class PostgresContributionStore implements ContributionStore {
     }
   }
 
-  async failUpload(uploadId: string, ownerId: string, reason: string): Promise<void> {
+  async failUpload(
+    uploadId: string,
+    ownerId: string,
+    reason: string,
+  ): Promise<void> {
     await this.pool.query(
       `UPDATE contribution_uploads
        SET status = 'failed', failure_reason = $3, updated_at = now()
@@ -167,31 +198,56 @@ export class PostgresContributionStore implements ContributionStore {
   }
 
   async createContribution(
-    input: Omit<ContributionRecord, "status" | "rejectionReason" | "reviewedBy" | "reviewedAt" | "pointsAwarded">,
+    input: Omit<
+      ContributionRecord,
+      | "status"
+      | "rejectionReason"
+      | "reviewedBy"
+      | "reviewedAt"
+      | "pointsAwarded"
+    >,
   ): Promise<ContributionRecord> {
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
-      const claimed = await client.query(
-        `UPDATE contribution_uploads
+      const assignment = await client.query(
+        `SELECT id
+         FROM contributor_institution_assignments
+         WHERE contributor_id = $1 AND institution_id = $2 AND status = 'active' AND EXISTS (SELECT FROM institutions WHERE id=$2 AND is_active)
+         FOR SHARE`,
+        [input.contributorId, input.context.institutionId],
+      );
+      if (assignment.rowCount !== 1) {
+        throw new AuthError(
+          403,
+          "institution_access_revoked",
+          "An active institution assignment is required to submit.",
+        );
+      }
+      if (input.uploadId) {
+        const claimed = await client.query(
+          `UPDATE contribution_uploads
          SET status = 'submitted', updated_at = now()
-         WHERE id = $1 AND contributor_id = $2 AND status = 'uploaded'
+         WHERE id = $1 AND contributor_id = $2 AND status = 'uploaded' AND institution_id = $3
            AND expires_at > now()
          RETURNING id`,
-        [input.uploadId, input.contributorId],
-      );
-      if (claimed.rowCount !== 1) {
-        throw new Error("The uploaded file is no longer available for submission.");
+          [input.uploadId, input.contributorId, input.context.institutionId],
+        );
+        if (claimed.rowCount !== 1) {
+          throw new Error(
+            "The uploaded file is no longer available for submission.",
+          );
+        }
       }
       await client.query(
         `INSERT INTO contributions
            (id, resource_id, contributor_id, upload_id, title, institution_id,
             programme_id, semester, course_id, type, format, unit_ids,
             rights_declaration, rights_basis, source_url, exam_year, exam_type,
-            is_solved, status, submitted_at)
+            is_solved, status, submitted_at,source_type,drive_id)
          VALUES
            ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-            $13, $14, $15, $16, $17, $18, 'pending', $19)`,
+            $13, $14, $15, $16, $17, $18, 'pending', $19,$20,$21)`,
         [
           input.id,
           input.resourceId,
@@ -212,18 +268,27 @@ export class PostgresContributionStore implements ContributionStore {
           input.examDetails?.examType ?? null,
           input.examDetails?.isSolved ?? null,
           input.submittedAt,
+          input.uploadId ? "upload" : "drive",
+          input.driveId,
         ],
       );
-      await client.query(
-        `INSERT INTO contribution_files
+      if (!input.uploadId)
+        await client.query(
+          `INSERT INTO contribution_files(id,contribution_id,file_name,mime_type,size_bytes,sha256,validation_status)
+         VALUES(gen_random_uuid(),$1,$2,'application/pdf',$3,$4,'validated')`,
+          [input.id, input.fileName, input.sizeBytes, input.sha256],
+        );
+      else
+        await client.query(
+          `INSERT INTO contribution_files
            (id, contribution_id, upload_id, storage_id, file_name,
             mime_type, size_bytes, sha256, validation_status)
          SELECT gen_random_uuid(), $1, u.id, u.storage_id, u.file_name,
                 u.mime_type, u.size_bytes, u.sha256, 'validated'
          FROM contribution_uploads u
          WHERE u.id = $2`,
-        [input.id, input.uploadId],
-      );
+          [input.id, input.uploadId],
+        );
       const result = await client.query<ContributionRow>(
         `SELECT ${contributionColumns}
          FROM contributions c
@@ -283,7 +348,7 @@ export class PostgresContributionStore implements ContributionStore {
 
   async listExpiredUploads(): Promise<UploadRecord[]> {
     const result = await this.pool.query<UploadRow>(
-      `SELECT id, contributor_id, file_name, mime_type, size_bytes,
+      `SELECT id, contributor_id, institution_id, file_name, mime_type, size_bytes,
               storage_id, status, sha256, expires_at
        FROM contribution_uploads
        WHERE expires_at <= now() AND status <> 'submitted'
@@ -300,4 +365,3 @@ export class PostgresContributionStore implements ContributionStore {
     );
   }
 }
-

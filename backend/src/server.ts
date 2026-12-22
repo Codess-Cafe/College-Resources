@@ -1,3 +1,4 @@
+import { integrationRouter } from "./integration.js";
 import { Pool } from "pg";
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
@@ -44,6 +45,7 @@ const app = createApp(
   institutionStore,
   institutionAccessStore,
   contributions,
+  integrationRouter(pool, contributionStorage),
 );
 
 const server = app.listen(config.port, () => {

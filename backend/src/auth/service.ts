@@ -60,10 +60,7 @@ export class AuthService {
     if (!user || user.status !== "active") {
       throw invalidSession();
     }
-    if (
-      user.role === "admin" &&
-      !this.isAdminEmailAllowed(user.email)
-    ) {
+    if (user.role === "admin" && !this.isAdminEmailAllowed(user.email)) {
       await this.store.revokeSession(hashToken(nextRefreshToken));
       throw invalidSession();
     }
@@ -77,7 +74,9 @@ export class AuthService {
 
   async authenticateAccessToken(accessToken: string): Promise<AuthUser> {
     if (!accessToken || accessToken.length < 32) throw invalidSession();
-    const user = await this.store.findUserByAccessTokenHash(hashToken(accessToken));
+    const user = await this.store.findUserByAccessTokenHash(
+      hashToken(accessToken),
+    );
     if (
       !user ||
       user.status !== "active" ||
@@ -109,6 +108,12 @@ export class AuthService {
     let user = await this.store.findUserByGoogleSub(identity.sub);
     if (!user) {
       try {
+        if (intent === "contributor")
+          throw new AuthError(
+            403,
+            "contributor_required",
+            "Use student sign-in.",
+          );
         user = await this.store.createGoogleUser(identity, intent);
       } catch (error) {
         const racedUser = await this.store.findUserByGoogleSub(identity.sub);
@@ -128,7 +133,10 @@ export class AuthService {
       );
     }
 
-    if (user.role !== intent) {
+    if (
+      user.role !== intent &&
+      !(intent === "user" && user.role === "contributor")
+    ) {
       throw new AuthError(
         403,
         "account_role_mismatch",

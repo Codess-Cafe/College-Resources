@@ -94,7 +94,7 @@ export class LocalPrivateFileStorage implements PrivateFileStorage {
     }
   }
 
-  private filePath(storageId: string): string {
+  filePath(storageId: string): string {
     if (!UUID_PATTERN.test(storageId)) {
       throw new AuthError(400, "invalid_storage_id", "Invalid storage identifier.");
     }

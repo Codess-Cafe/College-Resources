@@ -556,14 +556,14 @@ const createTestApp = (
   return createApp(auth, config, institutionStore, accessStore);
 };
 
-describe("contributor Google authentication", () => {
-  it("creates a contributor account and issues a session for a new subject", async () => {
+describe("student Google authentication", () => {
+  it("creates a student account and issues a session for a new subject", async () => {
     const { store, auth } = fixture();
     const session = await auth.signInWithIdToken(
       "new-google-id-token",
-      "contributor",
+      "user",
     );
-    assert.equal(session.user.role, "contributor");
+    assert.equal(session.user.role, "user");
     assert.equal(store.users.size, 1);
     assert.equal(store.sessions.size, 1);
   });
@@ -572,11 +572,11 @@ describe("contributor Google authentication", () => {
     const { store, auth } = fixture();
     const first = await auth.signInWithIdToken(
       "new-google-id-token",
-      "contributor",
+      "user",
     );
     const second = await auth.signInWithIdToken(
       "returning-google-id-token",
-      "contributor",
+      "user",
     );
     assert.equal(first.user.id, second.user.id);
     assert.equal(second.user.email, "student@example.com");
@@ -586,7 +586,7 @@ describe("contributor Google authentication", () => {
   it("rejects an invalid or expired Google token", async () => {
     const { auth } = fixture();
     await assert.rejects(
-      auth.signInWithIdToken("invalid-token", "contributor"),
+      auth.signInWithIdToken("invalid-token", "user"),
       (error: unknown) => error instanceof AuthError && error.status === 401,
     );
   });
@@ -603,7 +603,7 @@ describe("contributor Google authentication", () => {
       status: "active",
     });
     await assert.rejects(
-      auth.signInWithIdToken("new-google-id-token", "contributor"),
+      auth.signInWithIdToken("new-google-id-token", "user"),
       (error: unknown) => error instanceof AuthError && error.status === 403,
     );
     assert.equal(store.sessions.size, 0);
@@ -613,7 +613,7 @@ describe("contributor Google authentication", () => {
     const { auth } = fixture();
     const initial = await auth.signInWithIdToken(
       "new-google-id-token",
-      "contributor",
+      "user",
     );
     const refreshed = await auth.refresh(initial.refreshToken);
     assert.notEqual(refreshed.refreshToken, initial.refreshToken);
@@ -637,7 +637,7 @@ describe("contributor Google authentication", () => {
     const { store, auth } = fixture();
     const session = await auth.signInWithIdToken(
       "new-google-id-token",
-      "contributor",
+      "user",
     );
     const stored = store.sessions.get(hashToken(session.refreshToken));
     assert.ok(stored);
@@ -656,13 +656,13 @@ describe("contributor Google authentication", () => {
 
     const session = await auth.signInWithIdToken(
       "new-google-id-token",
-      "contributor",
+      "user",
     );
     const response = await request(app)
       .get("/api/v1/me")
       .set("Authorization", `Bearer ${session.accessToken}`);
     assert.equal(response.status, 200);
-    assert.equal(response.body.role, "contributor");
+    assert.equal(response.body.role, "user");
   });
 
   it("uses an HttpOnly refresh cookie for web and omits the token from JSON", async () => {
@@ -673,7 +673,7 @@ describe("contributor Google authentication", () => {
       .set("Origin", "https://study.example")
       .send({
         idToken: "new-google-id-token",
-        accountIntent: "contributor",
+        accountIntent: "user",
       });
     assert.equal(response.status, 200);
     assert.equal(response.body.refreshToken, undefined);
@@ -724,7 +724,7 @@ describe("contributor Google authentication", () => {
 
     const contributor = await auth.signInWithIdToken(
       "new-google-id-token",
-      "contributor",
+      "user",
     );
     const denied = await request(app)
       .get("/api/v1/admin/test")
@@ -751,7 +751,7 @@ describe("contributor Google authentication", () => {
 
     const contributor = await auth.signInWithIdToken(
       "new-google-id-token",
-      "contributor",
+      "user",
     );
     const forbidden = await request(app)
       .get("/api/v1/admin/institutions")
@@ -829,7 +829,11 @@ describe("contributor Google authentication", () => {
   });
 
   it("supports contributor institute requests, admin decisions, revocation and preserved history", async () => {
-    const { auth, institutionStore, accessStore } = fixture();
+    const { auth, store, institutionStore, accessStore } = fixture();
+    for (const token of ["new-google-id-token","second-google-id-token"]) {
+      const student = await auth.signInWithIdToken(token,"user");
+      await store.setContributorRole(student.user.id);
+    }
     const app = createTestApp(auth, institutionStore, accessStore);
     const institution = await institutionStore.create({
       name: "Delhi Technical University",
@@ -847,11 +851,11 @@ describe("contributor Google authentication", () => {
 
     const contributor = await auth.signInWithIdToken(
       "new-google-id-token",
-      "contributor",
+      "user",
     );
     const secondContributor = await auth.signInWithIdToken(
       "second-google-id-token",
-      "contributor",
+      "user",
     );
     const admin = await auth.signInWithIdToken(
       "authorized-admin-id-token",
@@ -1044,12 +1048,15 @@ describe("student Google authentication", () => {
     assert.equal(store.sessions.size, 1);
   });
 
-  it("refuses student sign-in for a contributor without issuing a session", async () => {
-    const { auth, store } = fixture();
-    await auth.signInWithIdToken("new-google-id-token", "contributor");
-    await assert.rejects(auth.signInWithIdToken("new-google-id-token", "user"),
-      (error: unknown) => error instanceof AuthError && error.status === 403);
-    assert.equal(store.sessions.size, 1);
+  it("requires admin authorization and uses student sign-in after a grant", async () => {
+    const {auth, store} = fixture();
+    await assert.rejects(auth.signInWithIdToken("new-google-id-token","contributor"), AuthError);
+    assert.equal(store.users.size,0);
+    const student = await auth.signInWithIdToken("new-google-id-token","user");
+    await store.setContributorRole(student.user.id);
+    const contributor = await auth.signInWithIdToken("new-google-id-token","user");
+    assert.equal(contributor.user.role,"contributor");
+    assert.equal(contributor.user.id,student.user.id);
   });
 
   it("rotates student tokens and revokes both on logout", async () => {

@@ -30,13 +30,15 @@ import type {
 } from "../src/contributions/types.js";
 
 const STUDENT_ID = "00000000-0000-4000-8000-000000000001";
-const OTHER_ID = "00000000-0000-4000-8000-000000000002";
+const CONTRIBUTOR_ID = "00000000-0000-4000-8000-000000000002";
 const ADMIN_ID = "00000000-0000-4000-8000-000000000003";
+const OTHER_CONTRIBUTOR_ID = "00000000-0000-4000-8000-000000000007";
 const COURSE_ID = "00000000-0000-4000-8000-000000000004";
 const INSTITUTION_ID = "00000000-0000-4000-8000-000000000005";
 const PROGRAMME_ID = "00000000-0000-4000-8000-000000000006";
 const STUDENT_TOKEN = "student-token-012345678901234567890123";
-const OTHER_TOKEN = "other-token-01234567890123456789012345";
+const CONTRIBUTOR_TOKEN = "contributor-token-012345678901234567890";
+const OTHER_CONTRIBUTOR_TOKEN = "other-contributor-token-0123456789012345";
 const ADMIN_TOKEN = "administrator-token-012345678901234567890";
 const PDF = Buffer.from("%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n");
 const context: AcademicContext = {
@@ -59,12 +61,12 @@ class TestAuthStore implements AuthStore {
       status: "active",
     },
     {
-      id: OTHER_ID,
-      email: "other@example.test",
-      displayName: "Other",
+      id: CONTRIBUTOR_ID,
+      email: "contributor@example.test",
+      displayName: "Contributor",
       avatarUrl: null,
       institutionId: null,
-      role: "user",
+      role: "contributor",
       status: "active",
     },
     {
@@ -76,12 +78,22 @@ class TestAuthStore implements AuthStore {
       role: "admin",
       status: "active",
     },
+    {
+      id: OTHER_CONTRIBUTOR_ID,
+      email: "other-contributor@example.test",
+      displayName: "Other contributor",
+      avatarUrl: null,
+      institutionId: null,
+      role: "contributor",
+      status: "active",
+    },
   ];
 
   constructor() {
     this.tokens.set(hashToken(STUDENT_TOKEN), this.users[0]);
-    this.tokens.set(hashToken(OTHER_TOKEN), this.users[1]);
+    this.tokens.set(hashToken(CONTRIBUTOR_TOKEN), this.users[1]);
     this.tokens.set(hashToken(ADMIN_TOKEN), this.users[2]);
+    this.tokens.set(hashToken(OTHER_CONTRIBUTOR_TOKEN), this.users[3]);
   }
 
   async findUserByGoogleSub(): Promise<StoredUser | null> {
@@ -107,7 +119,14 @@ class TestContributionStore implements ContributionStore {
   readonly uploads = new Map<string, UploadRecord>();
   readonly contributions = new Map<string, ContributionRecord>();
   private readonly checksums = new Set<string>();
+  readonly assignments = new Set([
+    `${CONTRIBUTOR_ID}:${INSTITUTION_ID}`,
+    `${OTHER_CONTRIBUTOR_ID}:${INSTITUTION_ID}`,
+  ]);
 
+  async hasActiveAssignment(contributorId: string, institutionId: string) {
+    return this.assignments.has(`${contributorId}:${institutionId}`);
+  }
   async createUpload(upload: UploadRecord): Promise<void> {
     this.uploads.set(upload.id, upload);
   }
@@ -145,7 +164,15 @@ class TestContributionStore implements ContributionStore {
       | "pointsAwarded"
     >,
   ): Promise<ContributionRecord> {
-    const upload = this.uploads.get(input.uploadId);
+    if (
+      !(await this.hasActiveAssignment(
+        input.contributorId,
+        input.context.institutionId,
+      ))
+    ) {
+      throw new Error("An active institution assignment is required to submit.");
+    }
+    const upload = this.uploads.get(input.uploadId!);
     assert.ok(upload);
     upload.status = "submitted";
     const contribution: ContributionRecord = {
@@ -204,6 +231,19 @@ class TestAcademicCatalog implements AcademicCatalog {
   }
 }
 
+class CrossInstitutionCatalog extends TestAcademicCatalog {
+  override async resolveCourse(
+    courseId: string,
+    unitIds: string[],
+  ): Promise<AcademicContext> {
+    const resolved = await super.resolveCourse(courseId, unitIds);
+    return {
+      ...resolved,
+      institutionId: "00000000-0000-4000-8000-000000000008",
+    };
+  }
+}
+
 const fixture = async (
   catalog: AcademicCatalog = new TestAcademicCatalog(),
 ) => {
@@ -245,9 +285,10 @@ const fixture = async (
 
 const ticketFor = async (
   app: express.Express,
-  token = STUDENT_TOKEN,
+  token = CONTRIBUTOR_TOKEN,
   bytes = PDF,
   fileName = "notes.pdf",
+  institutionId = INSTITUTION_ID,
 ) => {
   const created = await request(app)
     .post("/api/v1/uploads")
@@ -256,6 +297,7 @@ const ticketFor = async (
       fileName,
       mimeType: "application/pdf",
       sizeBytes: bytes.length,
+      institutionId,
     })
     .expect(201);
   return created.body as { uploadId: string; uploadUrl: string };
@@ -264,7 +306,7 @@ const ticketFor = async (
 const upload = (
   app: express.Express,
   ticket: { uploadId: string; uploadUrl: string },
-  token = STUDENT_TOKEN,
+  token = CONTRIBUTOR_TOKEN,
   bytes = PDF,
 ) =>
   request(app)
@@ -273,18 +315,27 @@ const upload = (
     .set("content-type", "application/pdf")
     .send(bytes);
 
-describe("student contributions and private PDF uploads", () => {
+describe("contributor submissions and private PDF uploads", () => {
   it("rejects unauthenticated submission and upload-ticket requests", async (t) => {
     const { app, directory } = await fixture();
     t.after(() => rm(directory, { recursive: true, force: true }));
     await request(app).post("/api/v1/contributions").send({}).expect(401);
     await request(app).post("/api/v1/uploads").send({}).expect(401);
+    await request(app)
+      .post("/api/v1/uploads")
+      .set("authorization", `Bearer ${STUDENT_TOKEN}`)
+      .send({})
+      .expect(403);
+    await request(app)
+      .get("/api/v1/me/contributions")
+      .set("authorization", `Bearer ${STUDENT_TOKEN}`)
+      .expect(403);
   });
 
-  it("stores a valid PDF privately and persists an owned pending submission", async (t) => {
+  it("stores a valid PDF privately and persists an assigned contributor's pending submission", async (t) => {
     const { app, store, directory } = await fixture();
     t.after(() => rm(directory, { recursive: true, force: true }));
-    const ticket = await ticketFor(app, STUDENT_TOKEN, PDF, "..\\..\\private.pdf");
+    const ticket = await ticketFor(app, CONTRIBUTOR_TOKEN, PDF, "..\\..\\private.pdf");
     await upload(app, ticket).expect(204);
     assert.deepEqual(await readdir(directory), [
       `${store.uploads.get(ticket.uploadId)?.storageId}.pdf`,
@@ -297,44 +348,113 @@ describe("student contributions and private PDF uploads", () => {
       format: "typed",
       rightsDeclaration: true,
       rightsBasis: "I created these notes.",
-      contributorId: OTHER_ID,
+      contributorId: OTHER_CONTRIBUTOR_ID,
     };
     const submitted = await request(app)
       .post("/api/v1/contributions")
-      .set("authorization", `Bearer ${STUDENT_TOKEN}`)
+      .set("authorization", `Bearer ${CONTRIBUTOR_TOKEN}`)
       .send(submission)
       .expect(202);
     assert.equal(submitted.body.status, "pending");
     const retried = await request(app)
       .post("/api/v1/contributions")
-      .set("authorization", `Bearer ${STUDENT_TOKEN}`)
+      .set("authorization", `Bearer ${CONTRIBUTOR_TOKEN}`)
       .send(submission)
       .expect(202);
     assert.equal(retried.body.id, submitted.body.id);
     assert.equal(store.contributions.size, 1);
-    assert.equal([...store.contributions.values()][0].contributorId, STUDENT_ID);
+    assert.equal([...store.contributions.values()][0].contributorId, CONTRIBUTOR_ID);
     await request(app)
       .get(`/api/v1/me/contributions/${submitted.body.id}`)
-      .set("authorization", `Bearer ${STUDENT_TOKEN}`)
+      .set("authorization", `Bearer ${CONTRIBUTOR_TOKEN}`)
       .expect(200);
     await request(app)
       .get(`/api/v1/me/contributions/${submitted.body.id}`)
-      .set("authorization", `Bearer ${OTHER_TOKEN}`)
+      .set("authorization", `Bearer ${OTHER_CONTRIBUTOR_TOKEN}`)
       .expect(404);
     await request(app)
       .get(`/api/v1/uploads/${ticket.uploadId}/content`)
-      .set("authorization", `Bearer ${STUDENT_TOKEN}`)
+      .set("authorization", `Bearer ${CONTRIBUTOR_TOKEN}`)
       .expect(404);
     const ownHistory = await request(app)
       .get("/api/v1/me/contributions")
-      .set("authorization", `Bearer ${STUDENT_TOKEN}`)
+      .set("authorization", `Bearer ${CONTRIBUTOR_TOKEN}`)
       .expect(200);
     assert.equal(ownHistory.body[0].title, "Course notes");
     const otherHistory = await request(app)
       .get("/api/v1/me/contributions")
-      .set("authorization", `Bearer ${OTHER_TOKEN}`)
+      .set("authorization", `Bearer ${OTHER_CONTRIBUTOR_TOKEN}`)
       .expect(200);
     assert.deepEqual(otherHistory.body, []);
+  });
+
+  it("rejects unassigned institutions and courses mapped to another institution", async (t) => {
+    const { app, directory } = await fixture();
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    await request(app)
+      .post("/api/v1/uploads")
+      .set("authorization", `Bearer ${CONTRIBUTOR_TOKEN}`)
+      .send({
+        fileName: "cross-institution.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: PDF.length,
+        institutionId: "00000000-0000-4000-8000-000000000008",
+      })
+      .expect(403);
+
+    const { app: crossCourseApp, directory: crossCourseDirectory } =
+      await fixture(new CrossInstitutionCatalog());
+    t.after(() => rm(crossCourseDirectory, { recursive: true, force: true }));
+    const ticket = await ticketFor(crossCourseApp);
+    await upload(crossCourseApp, ticket).expect(204);
+    await request(crossCourseApp)
+      .post("/api/v1/contributions")
+      .set("authorization", `Bearer ${CONTRIBUTOR_TOKEN}`)
+      .send({
+        uploadId: ticket.uploadId,
+        title: "Course notes",
+        courseId: COURSE_ID,
+        type: "notes",
+        format: "typed",
+        rightsDeclaration: true,
+        rightsBasis: "I created these notes.",
+      })
+      .expect(403);
+  });
+
+  it("blocks uploads and submissions after an institution assignment is revoked", async (t) => {
+    const { app, store, directory } = await fixture();
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const ticket = await ticketFor(app);
+    await upload(app, ticket).expect(204);
+    const pending = await ticketFor(app);
+    store.assignments.delete(`${CONTRIBUTOR_ID}:${INSTITUTION_ID}`);
+
+    await upload(app, pending).expect(403);
+    await request(app)
+      .post("/api/v1/uploads")
+      .set("authorization", `Bearer ${CONTRIBUTOR_TOKEN}`)
+      .send({
+        fileName: "after-revocation.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: PDF.length,
+        institutionId: INSTITUTION_ID,
+      })
+      .expect(403);
+    await request(app)
+      .post("/api/v1/contributions")
+      .set("authorization", `Bearer ${CONTRIBUTOR_TOKEN}`)
+      .send({
+        uploadId: ticket.uploadId,
+        title: "Course notes",
+        courseId: COURSE_ID,
+        type: "notes",
+        format: "typed",
+        rightsDeclaration: true,
+        rightsBasis: "I created these notes.",
+      })
+      .expect(403);
+    assert.equal(store.contributions.size, 0);
   });
 
   it("does not persist submissions while the canonical catalogue is unavailable", async (t) => {
@@ -346,7 +466,7 @@ describe("student contributions and private PDF uploads", () => {
     await upload(app, ticket).expect(204);
     const blocked = await request(app)
       .post("/api/v1/contributions")
-      .set("authorization", `Bearer ${STUDENT_TOKEN}`)
+      .set("authorization", `Bearer ${CONTRIBUTOR_TOKEN}`)
       .send({
         uploadId: ticket.uploadId,
         title: "Course notes",
@@ -366,7 +486,7 @@ describe("student contributions and private PDF uploads", () => {
     t.after(() => rm(directory, { recursive: true, force: true }));
     await request(app)
       .post("/api/v1/uploads")
-      .set("authorization", `Bearer ${STUDENT_TOKEN}`)
+      .set("authorization", `Bearer ${CONTRIBUTOR_TOKEN}`)
       .send({
         fileName: "large.pdf",
         mimeType: "application/pdf",
@@ -377,20 +497,20 @@ describe("student contributions and private PDF uploads", () => {
     const ticket = await ticketFor(app);
     await request(app)
       .put(ticket.uploadUrl)
-      .set("authorization", `Bearer ${STUDENT_TOKEN}`)
+      .set("authorization", `Bearer ${CONTRIBUTOR_TOKEN}`)
       .set("content-type", "text/plain")
       .send(PDF)
       .expect(400);
 
     const shortTicket = await ticketFor(
       app,
-      STUDENT_TOKEN,
+      CONTRIBUTOR_TOKEN,
       Buffer.alloc(5),
     );
-    await upload(app, shortTicket, STUDENT_TOKEN, Buffer.alloc(6)).expect(413);
+    await upload(app, shortTicket, CONTRIBUTOR_TOKEN, Buffer.alloc(6)).expect(413);
 
-    const invalidTicket = await ticketFor(app, STUDENT_TOKEN, Buffer.from("no pdf"));
-    await upload(app, invalidTicket, STUDENT_TOKEN, Buffer.from("no pdf")).expect(400);
+    const invalidTicket = await ticketFor(app, CONTRIBUTOR_TOKEN, Buffer.from("no pdf"));
+    await upload(app, invalidTicket, CONTRIBUTOR_TOKEN, Buffer.from("no pdf")).expect(400);
   });
 
   it("rejects duplicate checksums and prevents another student using an upload ticket", async (t) => {
@@ -398,9 +518,9 @@ describe("student contributions and private PDF uploads", () => {
     t.after(() => rm(directory, { recursive: true, force: true }));
     const first = await ticketFor(app);
     await upload(app, first).expect(204);
-    const second = await ticketFor(app, OTHER_TOKEN);
-    await upload(app, second, STUDENT_TOKEN).expect(404);
-    await upload(app, second, OTHER_TOKEN).expect(409);
+    const second = await ticketFor(app, OTHER_CONTRIBUTOR_TOKEN);
+    await upload(app, second, CONTRIBUTOR_TOKEN).expect(404);
+    await upload(app, second, OTHER_CONTRIBUTOR_TOKEN).expect(409);
   });
 
   it("rejects unauthorized moderation and reports the publication blocker to admins", async (t) => {
@@ -409,7 +529,7 @@ describe("student contributions and private PDF uploads", () => {
     await request(app).get("/api/v1/admin/contributions").expect(401);
     await request(app)
       .get("/api/v1/admin/contributions")
-      .set("authorization", `Bearer ${STUDENT_TOKEN}`)
+      .set("authorization", `Bearer ${CONTRIBUTOR_TOKEN}`)
       .expect(403);
     const blocked = await request(app)
       .post("/api/v1/admin/contributions/00000000-0000-4000-8000-000000000010/reviews")

@@ -22,6 +22,7 @@ export const createApp = (
   institutionStore: InstitutionStore,
   institutionAccessStore: InstitutionAccessStore,
   contributionService?: ContributionService,
+  integration?: express.Router,
 ) => {
   const app = express();
   app.disable("x-powered-by");
@@ -43,6 +44,7 @@ export const createApp = (
   app.use(
     cors({
       credentials: true,
+      exposedHeaders: ["Accept-Ranges","Content-Range","Content-Length"],
       origin(origin, callback) {
         if (!origin || config.frontendOrigins.includes(origin)) {
           callback(null, true);
@@ -68,6 +70,7 @@ export const createApp = (
       new InstitutionAccessService(institutionAccessStore),
     ),
   );
+  if (integration) app.use("/api/v1", integration);
   if (contributionService) {
     app.use(
       "/api/v1",

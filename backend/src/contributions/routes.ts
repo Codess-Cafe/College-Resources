@@ -1,4 +1,9 @@
-import { Router, type Request, type Response, type NextFunction } from "express";
+import {
+  Router,
+  type Request,
+  type Response,
+  type NextFunction,
+} from "express";
 import type { AuthService } from "../auth/service.js";
 import { AuthError } from "../auth/errors.js";
 import { requireRole } from "../auth/admin_authorization.js";
@@ -35,27 +40,33 @@ export const createContributionRouter = (
   service: ContributionService,
 ): Router => {
   const router = Router();
-  const requireStudent = requireRole(auth, "user");
+  const requireContributor = requireRole(auth, "contributor");
   const requireAdministrator = requireRole(auth, "admin");
 
   router.post(
     "/uploads",
-    requireStudent,
+    requireContributor,
     asyncRoute(async (request, response) => {
       const body = record(request.body);
       if (
         !body ||
         typeof body.fileName !== "string" ||
         typeof body.mimeType !== "string" ||
-        typeof body.sizeBytes !== "number"
+        typeof body.sizeBytes !== "number" ||
+        typeof body.institutionId !== "string"
       ) {
-        throw new AuthError(400, "invalid_upload", "Provide fileName, mimeType and sizeBytes.");
+        throw new AuthError(
+          400,
+          "invalid_upload",
+          "Provide fileName, mimeType, sizeBytes and institutionId.",
+        );
       }
       response.status(201).json(
         await service.createUpload(ownerId(response), {
           fileName: body.fileName,
           mimeType: body.mimeType,
           sizeBytes: body.sizeBytes,
+          institutionId: body.institutionId,
         }),
       );
     }),
@@ -63,14 +74,25 @@ export const createContributionRouter = (
 
   router.put(
     "/uploads/:uploadId/content",
-    requireStudent,
+    requireContributor,
     asyncRoute(async (request, response) => {
-      if (request.header("content-type")?.split(";")[0].trim() !== "application/pdf") {
-        throw new AuthError(400, "invalid_mime_type", "Upload the file as application/pdf.");
+      if (
+        request.header("content-type")?.split(";")[0].trim() !==
+        "application/pdf"
+      ) {
+        throw new AuthError(
+          400,
+          "invalid_mime_type",
+          "Upload the file as application/pdf.",
+        );
       }
       const uploadId = singleParam(request.params.uploadId);
       if (!uploadId || !UUID_PATTERN.test(uploadId)) {
-        throw new AuthError(404, "upload_not_found", "Upload ticket is unavailable.");
+        throw new AuthError(
+          404,
+          "upload_not_found",
+          "Upload ticket is unavailable.",
+        );
       }
       await service.uploadPdf(ownerId(response), uploadId, request);
       response.status(204).end();
@@ -79,7 +101,7 @@ export const createContributionRouter = (
 
   router.post(
     "/contributions",
-    requireStudent,
+    requireContributor,
     asyncRoute(async (request, response) => {
       const input = parseSubmission(request.body);
       const contribution = await service.submit(ownerId(response), input);
@@ -89,18 +111,20 @@ export const createContributionRouter = (
 
   router.get(
     "/me/contributions",
-    requireStudent,
+    requireContributor,
     asyncRoute(async (_request, response) => {
       response.setHeader("Cache-Control", "no-store");
-      response.status(200).json(
-        (await service.listMine(ownerId(response))).map(toApiContribution),
-      );
+      response
+        .status(200)
+        .json(
+          (await service.listMine(ownerId(response))).map(toApiContribution),
+        );
     }),
   );
 
   router.get(
     "/me/contributions/:contributionId",
-    requireStudent,
+    requireContributor,
     asyncRoute(async (request, response) => {
       const id = singleParam(request.params.contributionId);
       if (!id || !UUID_PATTERN.test(id)) {
@@ -133,7 +157,12 @@ const parseSubmission = (value: unknown): SubmissionInput => {
   const body = record(value);
   if (
     !body ||
-    typeof body.uploadId !== "string" ||
+    (body.sourceType === "drive"
+      ? body.uploadId != null ||
+        typeof body.institutionId !== "string" ||
+        !body.sourceUrl
+      : typeof body.uploadId !== "string" ||
+        (body.sourceType !== undefined && body.sourceType !== "upload")) ||
     typeof body.title !== "string" ||
     typeof body.courseId !== "string" ||
     typeof body.type !== "string" ||
@@ -144,10 +173,16 @@ const parseSubmission = (value: unknown): SubmissionInput => {
     typeof body.rightsBasis !== "string" ||
     (body.unitIds !== undefined &&
       (!Array.isArray(body.unitIds) ||
-        !body.unitIds.every((unit): unit is string => typeof unit === "string"))) ||
+        !body.unitIds.every(
+          (unit): unit is string => typeof unit === "string",
+        ))) ||
     (body.sourceUrl !== undefined && typeof body.sourceUrl !== "string")
   ) {
-    throw new AuthError(400, "invalid_submission", "The contribution request is invalid.");
+    throw new AuthError(
+      400,
+      "invalid_submission",
+      "The contribution request is invalid.",
+    );
   }
   let examDetails: ExamDetails | null = null;
   if (body.examDetails !== undefined && body.examDetails !== null) {
@@ -158,7 +193,11 @@ const parseSubmission = (value: unknown): SubmissionInput => {
       typeof exam.examType !== "string" ||
       typeof exam.isSolved !== "boolean"
     ) {
-      throw new AuthError(400, "invalid_exam_details", "Examination details are invalid.");
+      throw new AuthError(
+        400,
+        "invalid_exam_details",
+        "Examination details are invalid.",
+      );
     }
     examDetails = {
       examYear: exam.examYear,
@@ -167,7 +206,8 @@ const parseSubmission = (value: unknown): SubmissionInput => {
     };
   }
   return {
-    uploadId: body.uploadId,
+    uploadId: typeof body.uploadId === "string" ? body.uploadId : null,
+    institutionId: body.institutionId as string,
     title: body.title,
     courseId: body.courseId,
     type: body.type as ResourceType,
@@ -180,10 +220,12 @@ const parseSubmission = (value: unknown): SubmissionInput => {
   };
 };
 
-const toApiContribution = (entry: ContributionRecord) => ({
+export const toApiContribution = (entry: ContributionRecord) => ({
   id: entry.id,
   resourceId: entry.resourceId,
   uploadId: entry.uploadId,
+  sourceType: entry.uploadId ? "upload" : "drive",
+  driveId: entry.driveId,
   title: entry.title,
   institutionId: entry.context.institutionId,
   programmeId: entry.context.programmeId,

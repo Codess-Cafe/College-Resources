@@ -8,6 +8,7 @@ export type ResourceFormat = "handwritten" | "typed" | "scanned";
 export interface UploadRecord {
   id: string;
   ownerId: string;
+  institutionId: string;
   fileName: string;
   mimeType: string;
   sizeBytes: number;
@@ -31,7 +32,8 @@ export interface ExamDetails {
 }
 
 export interface SubmissionInput {
-  uploadId: string;
+  uploadId: string | null;
+  institutionId?: string;
   title: string;
   courseId: string;
   type: ResourceType;
@@ -47,7 +49,8 @@ export interface ContributionRecord {
   id: string;
   resourceId: string;
   contributorId: string;
-  uploadId: string;
+  uploadId: string | null;
+  driveId?: string | null;
   title: string;
   context: AcademicContext;
   type: ResourceType;
@@ -69,6 +72,10 @@ export interface ContributionRecord {
 }
 
 export interface ContributionStore {
+  hasActiveAssignment(
+    contributorId: string,
+    institutionId: string,
+  ): Promise<boolean>;
   createUpload(upload: UploadRecord): Promise<void>;
   getUpload(uploadId: string, ownerId: string): Promise<UploadRecord | null>;
   completeUpload(
@@ -78,7 +85,14 @@ export interface ContributionStore {
   ): Promise<void>;
   failUpload(uploadId: string, ownerId: string, reason: string): Promise<void>;
   createContribution(
-    input: Omit<ContributionRecord, "status" | "rejectionReason" | "reviewedBy" | "reviewedAt" | "pointsAwarded">,
+    input: Omit<
+      ContributionRecord,
+      | "status"
+      | "rejectionReason"
+      | "reviewedBy"
+      | "reviewedAt"
+      | "pointsAwarded"
+    >,
   ): Promise<ContributionRecord>;
   getContributionByUpload(
     uploadId: string,
