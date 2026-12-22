@@ -1,21 +1,24 @@
-# B5 contribution backend status
+# Contributor access and PDF sources
 
-## Audit findings
+## Permissions
 
-The checked-in backend migrations stop at `003_contributor_institution_access.sql`.
-The local `codess_cafe` schema currently contains only users, authentication
-sessions, institutions, and contributor institution-access tables. The ERD and
-OpenAPI describe a larger academic catalogue, resource-file/publication, and
-contribution model, but those catalogue and publication tables and services are
-not present in this backend checkout.
+Apply migrations through 004 and then 005 before starting the API. The UI has one
+Google sign-in for students and contributors. The server verifies the Google
+email and binds accounts to the provider subject. Admin sign-in stays separate.
+The existing admin Contributors tab can assign a verified email to one institution
+at a time. Repeat for additional institutions. An unregistered address receives a
+pending grant, which an admin can cancel using the same email and institution.
+On account creation, the Google identity and pending grants are processed in one
+transaction. Grants create approved requests and assignments in the existing
+institution access tables. Revoke active assignments using the existing controls.
 
-The student form uses fixture keys for courses and syllabus units (for example,
-local offering IDs), not the UUIDs required by the API contract. The backend
-auth role for students is `user`; contributors and administrators remain separate
-roles. Existing administrator moderation in this checkout is only the Flutter
-mock and is not a backend publication service.
+Access-token and refresh lookups derive the contributor role from current active
+assignments. The UI updates on session refresh or sign-in. The API rechecks access
+independently, including a lock on the assignment when committing a submission.
+A ticket created before 005 without an institution must be replaced. Submitted
+uploads retain their associated institution.
 
-## Implemented
+## PDF sources
 
 - Migration `004_contributions.sql` adds upload records, contribution metadata,
   private file metadata, moderation fields, a unique SHA-256 constraint, and
@@ -41,49 +44,84 @@ mock and is not a backend publication service.
   streamed PDF upload progress, submission, and own history. API failures remain
   visible; it does not fall back to SharedPreferences mock contributions.
 
-## Integration blockers (not implemented)
 
-- **Academic catalogue:** canonical programme, curriculum, course, and syllabus
-  tables/services are absent. The production resolver returns
-  `503 academic_catalog_unavailable` rather than accepting fixture keys or
-  persisting unverifiable course/unit IDs. Consequently real submissions cannot
-  yet be persisted and the form cannot show a successful backend submission.
-  The existing form needs a catalogue-backed mapping to the contract UUIDs.
-- **Publication and moderation:** there is no shared backend resource repository,
-  file-access service, or publication transaction. Admin contribution routes
-  enforce admin authentication and return `501
-  publication_backend_unavailable`; they do not approve, reject, publish, or
-  award points. Pending files remain private. Add these operations only with the
-  teammate-owned publication service, in its transaction boundary.
-- **PDF processing:** the backend validates MIME, size, signature, and EOF, but
-  there is no PDF parser/text-extraction dependency in the project. It does not
-  claim page extraction or full structural parsing. Invalid upload failures are
-  stored on the upload record, and no uploaded file is made public.
+- Drive submissions send `sourceType=drive`, `institutionId` and `sourceUrl` in
+  place of `uploadId`. Uploads can include a matching Drive link. Only HTTPS
+  Google Drive file links with paths `/file/d/ID/view` or `/open?id=ID` are
+  accepted. The server constructs a fixed Google download URL using only the ID.
+  Anonymous downloads reject redirects, access interstitials, oversized responses,
+  and timeouts. The limit is 20 MiB and the timeout is 15 seconds. The server
+  validates PDF markers and SHA-256 in memory. It never writes a Drive PDF to disk.
+  An optional Drive link on an upload must match the uploaded checksum.
+- Admins can preview the latest 100 submissions and inspect metadata. The API
+  serves PDF bytes at `/api/v1/admin/contributions/{id}/pdf` for admins and
+  `/api/v1/resources/{resourceId}/pdf` for published and approved files only.
+  Single-range requests are supported after verifying the entire PDF. Each range
+  fetches the full upstream document again. The reader uses pdfrx in the existing
+  workspace. The external button uses the original sharing link.
+- Google may require sign-in, resource keys or download confirmation even for a
+  sharing link. A Drive iframe cannot enforce the reviewed checksum or expose
+  the same pdfrx navigation and progress controls. The app reports an error and
+  offers uploads at submission time. It never redirects the reader automatically.
 
-## Migration and local verification
+## Remaining dependencies
 
-Apply the additive migration once, from the repository root, against the local
-database:
+The production API uses UnavailableAcademicCatalog and returns 503 before
+persisting a submission. The Flutter catalogue still contains fixture offerings
+instead of the institution, programme, course and syllabus UUIDs required for
+submission. A real assignment can therefore have no matching options in the form.
+Connect the canonical catalogue to both layers before enabling real submissions.
+
+The review endpoint returns 501 until the shared publication transaction exists.
+The publisher must record approval and publication, populate the resource
+catalogue with the contribution's resource ID, `contribution:<id>` document
+reference and original Drive URL, and clear publication visibility on withdrawal.
+Only a successful publication may set `published_at`. Existing approved records
+remain private by default. No points are awarded by these changes. PDF validation
+checks file markers and size, without full document parsing.
+
+## Local verification
+
+With 004 already applied, use a PostgreSQL client against the backend database.
+The following command assumes DATABASE_URL is available in the shell.
 
 ```powershell
-psql -d codess_cafe -v ON_ERROR_STOP=1 -1 -f backend/migrations/004_contributions.sql
+psql --dbname=$env:DATABASE_URL -v ON_ERROR_STOP=1 -1 -f backend/migrations/005_contributor_sources.sql
 ```
 
-Then start the API with the existing backend environment configuration:
+For a rollback-only integration test, set TEST_MIGRATION_DATABASE_URL to an
+isolated database at migration 004 and run `npm test` from backend. The test
+applies 005 in a transaction and uses simulated Google downloads and catalogue
+data. It checks first login, repeat grants, revocation, private preview, publication
+visibility, byte ranges and a changed document, then rolls back.
 
-```powershell
-Set-Location backend
-npm run dev
-```
+## Manual checks after migration
 
-For a local Flutter web build, point it at `http://localhost:8080/api/v1`. Sign in
-with a backend student account, select a PDF under 20 MiB, and submit. The ticket
-and PDF upload should succeed and the upload-progress indicator should advance.
-The current form then receives the explicit academic-catalogue blocker; this is
-expected until the catalogue adapter and canonical frontend identifiers land.
-An unauthenticated `POST /uploads` should return 401. Re-uploading identical PDF
-bytes should return 409. `GET /me/contributions` is scoped to the signed-in user.
-The pending PDF has no download route and must not be accessible from the browser.
-
-Backend checks: `Set-Location backend; npm run build; npm test`.
-Flutter checks: `Set-Location frontend; flutter analyze; flutter test`.
+1. Start the API using the existing backend environment and start Flutter with
+   the existing Google client IDs and STUDY_HUB_API_BASE_URL. Sign in as a
+   regular student. Check the desktop sidebar, compact navigation and profile.
+   Contributions should be absent. Direct navigation to `/contributions` should
+   return home and an authenticated upload-ticket request should return 403.
+2. In a separate admin session, use Contributors > Assign by email for the
+   student and a second Google account that has never signed in. Assign two
+   institutions to the first account. Confirm the second account receives access
+   on first student sign-in. After token refresh or sign-in, check that the
+   first account sees only its two institutions in the form and can still use
+   saved resources, subject discovery and the AI workspace.
+3. Obtain a private upload ticket for one assigned institution. Revoke that
+   assignment and try to upload or submit with the same bearer token. Expect
+   403. Verify the other institution still works. Revoke the last assignment
+   and check that history and new tickets are denied even before token refresh.
+4. With a canonical catalogue available, submit an original PDF using both
+   source options with different test documents. Confirm that the rights
+   declaration is mandatory. For the upload option, try a different PDF's Drive
+   link and expect a mismatch. Check a restricted file, a removed file, a
+   non-PDF, an oversized document and an unrelated URL. No case should create
+   a pending submission. The Drive-only path must leave private storage unchanged.
+5. Check source, metadata and PDF preview as an admin. Confirm a public PDF
+   request returns 404 before publication. With publication integrated, open
+   the published resource inside the app and test zoom, page changes, rotation,
+   fullscreen, saving and progress restoration. Verify that the Drive icon
+   opens the original sharing link in a new tab and stays disabled when absent.
+   Change the Drive file and verify a fresh reader request returns 409. Remove
+   public sharing and confirm the reader shows a retryable error.
