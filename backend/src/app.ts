@@ -80,13 +80,22 @@ export const createApp = (
   app.use((_request, response) =>
     response.status(404).json({ error: { code: "not_found", message: "Not found." } }),
   );
-  const errors: ErrorRequestHandler = (error, _request, response, _next) => {
+  const errors: ErrorRequestHandler = (error, request, response, _next) => {
     if (error instanceof AuthError) {
       response.status(error.status).json({
         error: { code: error.code, message: error.message },
       });
       return;
     }
+    const name = error instanceof Error ? error.name : "UnknownError";
+    const code =
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      typeof error.code === "string"
+        ? error.code
+        : undefined;
+    console.error("[http/error]", request.method, request.path, name, code ?? "");
     response.status(500).json({
       error: { code: "internal_error", message: "An unexpected server error occurred." },
     });

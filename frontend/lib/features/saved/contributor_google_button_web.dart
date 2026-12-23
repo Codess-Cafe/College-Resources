@@ -55,7 +55,16 @@ class _WebContributorGoogleButtonState
     super.initState();
     _subscription = GoogleSignIn.instance.authenticationEvents.listen(
       _onAuthenticationEvent,
-      onError: widget.onFailed,
+      onError: (Object error) {
+        if (!mounted) return;
+        widget.onFailed(
+          error is GoogleSignInException
+              ? const AuthException(
+                  'Google sign-in could not be completed. Try again.',
+                )
+              : error,
+        );
+      },
     );
     _initialized = widget.auth.initializeGoogleSignIn();
   }
