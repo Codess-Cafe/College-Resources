@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -40,16 +41,38 @@ class BackendAuthenticationAdapter
   final GoogleSignIn _googleSignIn;
   final String _apiBaseUrl;
   final String serverClientId;
+  static Future<void>? _sharedGoogleInitialization;
   Future<void>? _googleInitialization;
   String? _accessToken;
 
   @override
-  Future<void> initializeGoogleSignIn() =>
-      _googleInitialization ??= _googleSignIn.initialize(
-        serverClientId: kIsWeb || serverClientId.isEmpty
-            ? null
-            : serverClientId,
-      );
+  Future<void> initializeGoogleSignIn() {
+    final useSharedSingleton = identical(_googleSignIn, GoogleSignIn.instance);
+    final existing = useSharedSingleton
+        ? _sharedGoogleInitialization
+        : _googleInitialization;
+    if (existing != null) return existing;
+    final initialized = _googleSignIn
+        .initialize(
+          serverClientId: kIsWeb || serverClientId.isEmpty
+              ? null
+              : serverClientId,
+        )
+        .catchError((Object error) {
+          if (useSharedSingleton) {
+            _sharedGoogleInitialization = null;
+          } else {
+            _googleInitialization = null;
+          }
+          throw error;
+        });
+    if (useSharedSingleton) {
+      _sharedGoogleInitialization = initialized;
+    } else {
+      _googleInitialization = initialized;
+    }
+    return initialized;
+  }
 
   @override
   Future<String> authenticateGoogleAccount(GoogleSignInAccount account) async {
@@ -164,7 +187,10 @@ class BackendAuthenticationAdapter
     } finally {
       _accessToken = null;
       await _tokenStore.write(null);
-      if (_googleInitialization != null) await _googleSignIn.signOut();
+      final initialized = identical(_googleSignIn, GoogleSignIn.instance)
+          ? _sharedGoogleInitialization != null
+          : _googleInitialization != null;
+      if (initialized) await _googleSignIn.signOut();
     }
   }
 
@@ -312,16 +338,27 @@ class BackendAuthenticationAdapter
     if (normalizedMethod != 'GET' && normalizedMethod != 'HEAD') {
       request.body = jsonEncode(body ?? const <String, Object?>{});
     }
-    final streamed = await _client
-        .send(request)
-        .timeout(
-          Duration(
-            seconds: path.endsWith('/pdf') || path == '/contributions'
-                ? 30
-                : 15,
-          ),
-        );
-    final response = await http.Response.fromStream(streamed);
+    final http.Response response;
+    try {
+      final streamed = await _client
+          .send(request)
+          .timeout(
+            Duration(
+              seconds: path.endsWith('/pdf') || path == '/contributions'
+                  ? 30
+                  : 15,
+            ),
+          );
+      response = await http.Response.fromStream(streamed);
+    } on TimeoutException {
+      throw const AuthException(
+        'The authentication server took too long to respond. Try again.',
+      );
+    } on http.ClientException {
+      throw const AuthException(
+        'Unable to reach the authentication server. Check that the backend is running and this browser origin is allowed.',
+      );
+    }
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return response;
     }
@@ -358,7 +395,14 @@ class BackendAuthenticationAdapter
   }
 
   Map<String, dynamic> _decodeJson(http.Response response) {
-    final decoded = jsonDecode(response.body);
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      throw const AuthException(
+        'The authentication server returned invalid data.',
+      );
+    }
     if (decoded is! Map<String, dynamic>) {
       throw const AuthException(
         'The authentication server returned invalid data.',
