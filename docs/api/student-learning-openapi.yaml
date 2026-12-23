@@ -455,9 +455,10 @@ paths:
         email, and identifies the account by Google's stable subject. A requested
         admin role is granted only when the verified email is in the backend
         administrator allowlist. Other accounts cannot obtain admin permissions
-        by supplying accountIntent. New students (user, the default) and contributors
-        are created automatically. Existing subjects must use their stored role.
-        A mismatch returns 403 without changing the role or issuing a session.
+        by supplying accountIntent. Students and contributors use the default user
+        intent. Only administrator-assigned accounts receive contributor access.
+        Pending email grants are claimed when a Google account is first created.
+        A contributor intent cannot create or promote an account.
         The response sets an HttpOnly refresh cookie for web clients. Native
         clients request a refresh token in the response and must store it in
         secure platform storage.
@@ -626,8 +627,9 @@ paths:
       tags:
       - Contributions
       summary: Create private PDF upload ticket
-      description: Upload directly to private storage using the issued URL; server
-        verifies ownership, size and file integrity before submission.
+      description: Creates a ten-minute ticket for a private PDF upload. The ticket
+        is owned by the assigned contributor and is not a public download URL.
+      x-implementation-status: implemented
       x-phase: MVP
       operationId: post_uploads
       security:
@@ -655,23 +657,62 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/UploadRequest'
+  /uploads/{uploadId}/content:
+    put:
+      tags:
+      - Contributions
+      summary: Upload PDF bytes to private storage
+      description: Stream a PDF to the ticket's private server-side storage. The
+        server checks the declared length, 20 MiB limit, MIME type, PDF header and
+        EOF marker, computes SHA-256, rejects duplicate content, and never serves
+        pending files. Interrupted or expired upload files are cleaned up.
+      x-implementation-status: implemented
+      operationId: put_uploads_uploadId_content
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: uploadId
+        in: path
+        required: true
+        schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/pdf:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '204':
+          description: PDF stored privately and validated
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/ServerError'
   /contributions:
     post:
       tags:
       - Contributions
-      summary: Submit uploaded PDF for review
-      description: Submit uploaded PDF for review
+      summary: Submit an uploaded or Drive-hosted PDF for review
+      description: Resolves course and syllabus identifiers against the canonical
+        academic catalogue before persisting a pending contribution. This checkout
+        does not yet include that catalogue, so submission currently returns 503.
+      x-implementation-status: blocked-academic-catalogue
       x-phase: MVP
       operationId: post_contributions
       security:
       - bearerAuth: []
       responses:
-        '202':
-          description: Successful response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Contribution'
         '400':
           $ref: '#/components/responses/BadRequest'
         '429':
@@ -682,6 +723,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
       requestBody:
         required: true
         content:
@@ -785,61 +828,95 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ReportRequest'
+  /admin/contributors/grants:
+    post:
+      summary: Assign a Google email or cancel a pending invitation
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, institutionId]
+              properties:
+                email: {type: string, format: email}
+                institutionId: *id001
+                cancel: {type: boolean, default: false}
+      responses:
+        '204':
+          description: Grant processed
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /resources/{resourceId}/pdf:
+    get:
+      summary: Read an approved and published PDF
+      security: []
+      parameters:
+      - name: resourceId
+        in: path
+        required: true
+        schema: *id001
+      responses: &pdfResponses
+        '200':
+          description: Verified PDF
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+        '206':
+          description: Partial PDF bytes
+        '404':
+          description: PDF unavailable
+        '409':
+          description: Document changed after submission
+        '416':
+          description: Invalid byte range
+        '422':
+          description: Drive file inaccessible
+  /admin/contributions/{contributionId}/pdf:
+    get:
+      summary: Preview a private submission as an administrator
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: contributionId
+        in: path
+        required: true
+        schema: *id001
+      responses: *pdfResponses
   /admin/contributions:
     get:
-      tags:
-      - Moderation
-      summary: List submissions for review
-      description: Moderator or administrator role required.
-      x-phase: MVP
+      tags: [Moderation]
+      summary: List the latest 100 submissions for review
       operationId: get_admin_contributions
       security:
       - bearerAuth: []
       responses:
         '200':
-          description: Successful response
+          description: Latest submissions
           content:
             application/json:
               schema:
                 type: array
                 items:
                   $ref: '#/components/schemas/Contribution'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-        '500':
-          $ref: '#/components/responses/ServerError'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-      parameters:
-      - name: status
-        in: query
-        required: false
-        schema:
-          type: string
-      - *id002
-      - *id003
   /admin/contributions/{contributionId}/reviews:
     post:
       tags:
       - Moderation
       summary: Approve or reject submission
-      description: Moderator role required. Approval publishes validated content and
-        awards points once in a transaction.
+      description: Administrator authentication is enforced. Approval and rejection
+        are not enabled until the shared resource publication and points services are
+        available; no contribution is published or awarded points by this endpoint.
+      x-implementation-status: blocked-resource-publication
       x-phase: MVP
       operationId: post_admin_contributions_contributionId_reviews
       security:
       - bearerAuth: []
       responses:
-        '201':
-          description: Successful response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Contribution'
         '400':
           $ref: '#/components/responses/BadRequest'
         '429':
@@ -852,6 +929,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
       parameters:
       - name: contributionId
         in: path
@@ -2689,6 +2768,7 @@ components:
     UploadRequest:
       type: object
       properties:
+        institutionId: *id001
         fileName:
           type: string
         mimeType:
@@ -2697,8 +2777,10 @@ components:
           - application/pdf
         sizeBytes:
           type: integer
-          minimum: 1
+          minimum: 5
+          maximum: 20971520
       required:
+      - institutionId
       - fileName
       - mimeType
       - sizeBytes
@@ -2708,7 +2790,7 @@ components:
         uploadId: *id001
         uploadUrl:
           type: string
-          format: uri
+          format: uri-reference
         expiresAt: *id005
       required:
       - uploadId
@@ -2717,6 +2799,8 @@ components:
     SubmissionRequest:
       type: object
       properties:
+        sourceType: {type: string, enum: [upload, drive], default: upload}
+        institutionId: *id001
         uploadId: *id001
         title:
           type: string
@@ -2742,8 +2826,32 @@ components:
         sourceUrl:
           type: string
           format: uri
+        examDetails:
+          type: object
+          description: Required when type is pyq; forbidden for other resource types.
+          properties:
+            examYear:
+              type: integer
+              minimum: 1900
+            examType:
+              type: string
+              minLength: 1
+            isSolved:
+              type: boolean
+          required:
+          - examYear
+          - examType
+          - isSolved
+      oneOf:
+      - required: [uploadId]
+        properties:
+          sourceType: {type: string, enum: [upload]}
+      - required: [sourceType, institutionId, sourceUrl]
+        properties:
+          sourceType: {type: string, enum: [drive]}
+        not:
+          required: [uploadId]
       required:
-      - uploadId
       - title
       - courseId
       - type
@@ -2767,12 +2875,87 @@ components:
           type: string
           nullable: true
         submittedAt: *id005
+        sourceType: {type: string, enum: [upload, drive]}
+        driveId: {type: string, nullable: true}
+        uploadId: {type: string, format: uuid, nullable: true}
+        title:
+          type: string
+        institutionId: *id001
+        programmeId: *id001
+        semester:
+          type: integer
+        courseId: *id001
+        type:
+          type: string
+          enum:
+          - notes
+          - pyq
+          - lab
+        format:
+          type: string
+          enum:
+          - handwritten
+          - typed
+          - scanned
+        unitIds:
+          type: array
+          items: *id001
+        rightsDeclaration:
+          type: boolean
+        rightsBasis:
+          type: string
+        sourceUrl:
+          type: string
+          format: uri
+          nullable: true
+        examDetails:
+          type: object
+          nullable: true
+          properties:
+            examYear:
+              type: integer
+            examType:
+              type: string
+            isSolved:
+              type: boolean
+        rejectionReason:
+          type: string
+          nullable: true
+        reviewedBy:
+          type: string
+          format: uuid
+          nullable: true
+        reviewedAt:
+          type: string
+          format: date-time
+          nullable: true
+        fileName:
+          type: string
+        sizeBytes:
+          type: integer
+        pointsAwarded:
+          type: integer
+          minimum: 0
       required:
       - id
       - resourceId
       - status
       - reviewNotes
       - submittedAt
+      - uploadId
+      - title
+      - institutionId
+      - programmeId
+      - semester
+      - courseId
+      - type
+      - format
+      - unitIds
+      - rightsDeclaration
+      - rightsBasis
+      - fileName
+      - sizeBytes
+      - pointsAwarded
     ReportRequest:
       type: object
       properties:
@@ -2989,6 +3172,24 @@ components:
             $ref: '#/components/schemas/Error'
     Conflict:
       description: Request conflicts with the current access state
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    RequestTooLarge:
+      description: Uploaded file exceeds the configured size limit
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ServiceUnavailable:
+      description: A required academic catalogue dependency is unavailable
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotImplemented:
+      description: A required resource publication or points service is not integrated
       content:
         application/json:
           schema:

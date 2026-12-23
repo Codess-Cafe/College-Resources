@@ -34,7 +34,7 @@ Future<GoRouter> _launch(
   addTearDown(dispatcher.clearAccessibilityFeaturesTestValue);
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
-  final auth = studentAuth();
+  final auth = studentAuth(contributor: signedIn && path == '/contributions');
   final router = createRouter(auth: auth)..go(path);
   await tester.pumpWidget(
     SavedSession(
@@ -111,7 +111,10 @@ void main() {
     await _tap(tester, find.text('Admin'));
     expect(find.text('Continue with Google'), findsOneWidget);
     expect(
-      find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)),
+      find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(TextField),
+      ),
       findsNothing,
     );
     expect(find.text('Continue as admin'), findsNothing);
@@ -125,9 +128,10 @@ void main() {
       find.text('Access your saved PDFs and personal profile.'),
       findsOneWidget,
     );
-    await _tap(tester, find.text('Contributor'));
+    expect(find.text('Contributor'), findsNothing);
+    await _tap(tester, find.text('Admin'));
     expect(
-      find.text('Manage resources for your assigned institutions.'),
+      find.text('Use an authorized administrator account.'),
       findsOneWidget,
     );
     await _tap(tester, find.text('Continue as guest'));
@@ -158,7 +162,8 @@ void main() {
     expect(find.text('SS'), findsOneWidget);
     router.go('/contributions');
     await tester.pumpAndSettle();
-    expect(find.text('Resource title'), findsOneWidget);
+    expect(find.text('Resource title'), findsNothing);
+    expect(find.byTooltip('Contributions'), findsNothing);
   });
 
   testWidgets(
@@ -210,6 +215,7 @@ void main() {
       signedIn: true,
       size: const Size(390, 780),
     );
+    await _tap(tester, find.text('Upload PDF'));
     await _tap(tester, find.text('Submit for review'));
     expect(find.text('Select a PDF before submitting.'), findsOneWidget);
     expect(
@@ -223,7 +229,7 @@ void main() {
     expect(find.text('study-notes.pdf'), findsOneWidget);
     await tester.ensureVisible(_field('Resource title'));
     await tester.enterText(_field('Resource title'), 'Database study notes');
-    await _pick(tester, 'Institution', 'DTU');
+    expect(find.text('DTU'), findsWidgets);
     await _pick(tester, 'Programme / branch', 'Computer Science');
     await _pick(tester, 'Semester', 'Semester 4');
     await _pick(tester, 'Course', 'Database Management Systems');
@@ -240,7 +246,7 @@ void main() {
     await tester.ensureVisible(submit);
     await tester.tap(submit);
     await tester.pump();
-    expect(find.text('Simulating PDF upload…'), findsOneWidget);
+    expect(find.text('Uploading PDF: 100%'), findsOneWidget);
     expect(submit, findsNothing);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
@@ -264,7 +270,10 @@ void main() {
     await _tap(tester, find.text('Admin'));
     expect(find.text('Continue with Google'), findsOneWidget);
     expect(
-      find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)),
+      find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(TextField),
+      ),
       findsNothing,
     );
     await _tap(tester, find.text('Continue as guest'));
@@ -282,7 +291,7 @@ void main() {
     await _tap(tester, find.text('Sign in'));
     await _tap(tester, find.text('Continue with Google'));
     await _tap(tester, account);
-    await _tap(tester, find.text('Student profile'));
+    await _tap(tester, find.text('Profile'));
     expect(find.text('Pending review'), findsOneWidget);
 
     router.go('/');
@@ -292,7 +301,7 @@ void main() {
     expect(session.auth.role, isNull);
     await _tap(tester, find.text('Sign in'));
     await _tap(tester, find.text('Continue with Google'));
-    expect(session.auth.role, MockRole.user);
+    expect(session.auth.role, MockRole.contributor);
     expect(tester.takeException(), isNull);
   });
 

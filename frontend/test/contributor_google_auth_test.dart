@@ -16,7 +16,7 @@ class _FakeGoogleAuthenticationAdapter
 
   final Completer<AuthenticatedIdentity?>? restoreGate;
   final Map<String, MockRole> rolesByIntent = {
-    'contributor': MockRole.contributor,
+    'user': MockRole.contributor,
     'admin': MockRole.admin,
   };
   String? receivedIntent;
@@ -116,14 +116,19 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Contributor'));
+    expect(find.text('Contributor'), findsNothing);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Continue with Google'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
 
-    expect(adapter.receivedIntent, 'contributor');
+    expect(adapter.receivedIntent, 'user');
     expect(auth.role, MockRole.contributor);
-    expect(find.text('Contributor dashboard'), findsOneWidget);
+    expect(find.byTooltip('Contributions'), findsOneWidget);
+    expect(auth.userId, 'user-1');
+    await tester.tap(find.byTooltip('Account menu: Contributor'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
 
     await tester.tap(find.text('Sign out'));
     await tester.pump();

@@ -49,6 +49,92 @@ class _ContributorManagementSectionState
     super.dispose();
   }
 
+  Future<void> _grant() async {
+    try {
+      final items = await widget.repository.auth.requestAdminApi(
+        'GET',
+        '/institutions',
+      ) as List;
+      if (!mounted) return;
+      String email = '';
+      String? institution;
+      final action = await showDialog<String>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Assign a Google account'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                decoration: const InputDecoration(
+                  labelText: 'Verified Google email',
+                ),
+                onChanged: (value) => email = value.trim(),
+              ),
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Institution'),
+                items: [
+                  for (final item in items)
+                    DropdownMenuItem(
+                      value: item['id'] as String,
+                      child: Text(item['name'] as String),
+                    ),
+                ],
+                onChanged: (value) => institution = value,
+              ),
+              const Text(
+                'New accounts receive access on first Google sign-in. Repeat for additional institutions.',
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, 'cancel'),
+              child: const Text('Cancel pending invite'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, 'grant'),
+              child: const Text('Assign'),
+            ),
+          ],
+        ),
+      );
+      if (action == null) return;
+      await widget.repository.auth.requestAdminApi(
+        'POST',
+        '/admin/contributors/grants',
+        body: {
+          'email': email,
+          'institutionId': institution,
+          'cancel': action == 'cancel',
+        },
+      );
+      if (mounted) {
+        _reload();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              action == 'grant'
+                  ? 'Assignment saved.'
+                  : 'Pending invitation removed if present.',
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update access. $error')),
+        );
+      }
+    }
+  }
+
   void _reload() {
     setState(() {
       _requests = _loadRequests();
@@ -200,6 +286,11 @@ class _ContributorManagementSectionState
           runSpacing: 12,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
+            OutlinedButton.icon(
+              onPressed: _grant,
+              icon: const Icon(Icons.person_add_outlined),
+              label: const Text('Assign by email'),
+            ),
             SegmentedButton<bool>(
               segments: const [
                 ButtonSegment(value: true, label: Text('Access requests')),

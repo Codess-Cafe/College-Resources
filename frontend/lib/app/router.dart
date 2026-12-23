@@ -2,14 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pdfrx/pdfrx.dart';
 
-import '../core/theme/app_typography.dart';
 import '../shared/widgets/not_found_page.dart';
 import '../shared/widgets/study_states.dart';
 import '../data/models/subject_offering.dart';
 import '../data/repositories/resource_repository.dart';
 import '../features/ai/ai_assistant_page.dart';
 import '../features/contributions/contribution_page.dart';
-import '../features/contributions/institute_access_section.dart';
 import '../features/profile/profile_page.dart';
 import '../features/reader/pdf_document.dart';
 import '../features/reader/reader_workspace.dart';
@@ -80,8 +78,7 @@ GoRouter createRouter({PdfSource pdfSource = bundledPdf, MockAuth? auth}) {
               final destinationPath = destinationUri?.path;
               final canResumeDestination = switch (role) {
                 MockRole.admin => destinationPath == '/admin',
-                MockRole.contributor => destinationPath == '/contributor',
-                MockRole.user =>
+                MockRole.contributor || MockRole.user =>
                   destinationPath != null &&
                       destinationPath != '/admin' &&
                       destinationPath != '/contributor' &&
@@ -92,23 +89,23 @@ GoRouter createRouter({PdfSource pdfSource = bundledPdf, MockAuth? auth}) {
               }
               return switch (role) {
                 MockRole.admin => '/admin',
-                MockRole.contributor => '/contributor',
+                MockRole.contributor => '/',
                 MockRole.user => '/',
               };
             }
 
             if (location == '/admin' && role != MockRole.admin) {
-              return role == MockRole.contributor ? '/contributor' : '/';
+              return '/';
             }
-            if (location == '/contributor' && role != MockRole.contributor) {
+            if (location == '/contributor') {
+              return role == MockRole.contributor ? '/contributions' : '/';
+            }
+            if (location == '/contributions' && role != MockRole.contributor) {
               return role == MockRole.admin ? '/admin' : '/';
             }
-            if ((location == '/profile' ||
-                    location == '/contributions' ||
-                    location == '/saved' ||
-                    location == '/ai-assistant') &&
-                role != MockRole.user) {
-              return role == MockRole.admin ? '/admin' : '/contributor';
+            if (role == MockRole.admin &&
+                {'/profile', '/saved', '/ai-assistant'}.contains(location)) {
+              return '/admin';
             }
             return null;
           },
@@ -126,10 +123,7 @@ GoRouter createRouter({PdfSource pdfSource = bundledPdf, MockAuth? auth}) {
         path: '/admin',
         builder: (context, state) => const AdminWorkspace(),
       ),
-      GoRoute(
-        path: '/contributor',
-        builder: (context, state) => const _ContributorWorkspace(),
-      ),
+      GoRoute(path: '/contributor', redirect: (_, _) => '/contributions'),
       ShellRoute(
         builder: (context, state, child) => AppShell(
           path: state.uri.path,
@@ -200,7 +194,12 @@ GoRouter createRouter({PdfSource pdfSource = bundledPdf, MockAuth? auth}) {
               );
               if (offering == null) return const NotFoundPage();
               PdfSource? source = pdfSource;
-              if (resource.documentReference.startsWith('contribution:')) {
+              if (resource.documentReference.startsWith('contribution:') &&
+                  session?.auth.hasStudentApi == true) {
+                source = (_) => publishedPdf(resource.id);
+              } else if (resource.documentReference.startsWith(
+                'contribution:',
+              )) {
                 final contributionId = resource.documentReference.substring(
                   'contribution:'.length,
                 );
@@ -226,54 +225,6 @@ GoRouter createRouter({PdfSource pdfSource = bundledPdf, MockAuth? auth}) {
   );
 }
 
-class _ContributorWorkspace extends StatelessWidget {
-  const _ContributorWorkspace();
-
-  @override
-  Widget build(BuildContext context) {
-    final session = SavedSession.of(context);
-    final auth = session.auth;
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Contributor dashboard',
-                      style: AppTypography.display.copyWith(fontSize: 32),
-                    ),
-                  ),
-                  TextButton.icon(
-                    onPressed: () async {
-                      await auth.signOut();
-                      if (context.mounted) context.go('/');
-                    },
-                    icon: const Icon(Icons.logout_rounded),
-                    label: const Text('Sign out'),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-                child: ContributorInstituteAccessSection(auth: auth),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Remembers the college, branch and semester of the open subject, so the
-/// header search and the home page can start from it.
 class _RememberOffering extends StatefulWidget {
   const _RememberOffering({
     required this.offering,

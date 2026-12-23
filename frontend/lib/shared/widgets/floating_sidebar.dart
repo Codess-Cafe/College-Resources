@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../data/models/mock_role.dart';
+
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -45,43 +48,46 @@ class FloatingSidebar extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
           for (final destination in navigationDestinations)
-            Semantics(
-              selected: path == destination.path,
-              child: IconButton(
-                tooltip: destination.label,
-                onPressed: () async {
-                  final session = SavedSession.maybeOf(context);
-                  const protected = {
-                    '/ai-assistant',
-                    '/profile',
-                    '/saved',
-                    '/contributions',
-                  };
-                  if (session != null &&
-                      protected.contains(destination.path) &&
-                      session.auth.role == null &&
-                      session.auth.initialized) {
-                    if (!await showMockLogin(context, session.auth)) return;
-                  }
-                  if (context.mounted) context.go(destination.path);
-                },
-                color: path == destination.path
-                    ? AppColors.accent
-                    : AppColors.muted,
-                style: IconButton.styleFrom(
-                  padding: EdgeInsets.zero,
-                  minimumSize: Size(compact ? 40 : 46, 48),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  backgroundColor: path == destination.path
-                      ? AppColors.elevated
-                      : null,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(9),
+            if (destination.path != '/contributions' ||
+                SavedSession.maybeOf(context)?.auth.role ==
+                    MockRole.contributor)
+              Semantics(
+                selected: path == destination.path,
+                child: IconButton(
+                  tooltip: destination.label,
+                  onPressed: () async {
+                    final session = SavedSession.maybeOf(context);
+                    const protected = {
+                      '/ai-assistant',
+                      '/profile',
+                      '/saved',
+                      '/contributions',
+                    };
+                    if (session != null &&
+                        protected.contains(destination.path) &&
+                        session.auth.role == null &&
+                        session.auth.initialized) {
+                      if (!await showMockLogin(context, session.auth)) return;
+                    }
+                    if (context.mounted) context.go(destination.path);
+                  },
+                  color: path == destination.path
+                      ? AppColors.accent
+                      : AppColors.muted,
+                  style: IconButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    minimumSize: Size(compact ? 40 : 46, 48),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    backgroundColor: path == destination.path
+                        ? AppColors.elevated
+                        : null,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(9),
+                    ),
                   ),
+                  icon: Icon(destination.icon, size: 21),
                 ),
-                icon: Icon(destination.icon, size: 21),
               ),
-            ),
         ],
       ),
     ),

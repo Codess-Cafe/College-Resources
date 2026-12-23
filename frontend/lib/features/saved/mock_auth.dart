@@ -8,8 +8,9 @@ import '../../data/models/mock_role.dart';
 export 'login_dialog.dart' show showMockLogin;
 
 class AuthException implements Exception {
-  const AuthException(this.message);
+  const AuthException(this.message, {this.statusCode});
   final String message;
+  final int? statusCode;
   @override
   String toString() => message;
 }
@@ -127,12 +128,18 @@ class MockAuth extends ChangeNotifier {
   String? _authError;
 
   AuthenticatedIdentity? get identity => _identity;
-  String? get userId => !isExpired && _role == MockRole.user ? _userId : null;
+  String? get userId =>
+      !isExpired && (_role == MockRole.user || _role == MockRole.contributor)
+      ? _userId
+      : null;
   String? get principalId => _userId;
   MockRole? get role => _role;
   bool get initialized => _initialized;
   String? get authError => _authError;
-  bool get isAuthenticated => _identity != null || _role == MockRole.user;
+  bool get isAuthenticated =>
+      _identity != null ||
+      (_role == MockRole.user || _role == MockRole.contributor);
+  bool get hasStudentApi => _authentication is StudentContributionApiAdapter;
   Set<String> get assignedInstitutes =>
       Set<String>.unmodifiable(_assignedInstitutes);
   bool get isExpired =>
@@ -172,6 +179,41 @@ class MockAuth extends ChangeNotifier {
     throw const AuthException(
       'Institute access requests require a backend contributor session.',
     );
+  }
+
+  Future<Object?> requestStudentApi(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+  }) async {
+    if (_role != MockRole.contributor) {
+      throw const AuthException('Contributor access is required.');
+    }
+    if (_authentication case final StudentContributionApiAdapter adapter) {
+      return adapter.requestStudentApi(method, path, body: body);
+    }
+    throw const AuthException('A backend student session is required.');
+  }
+
+  Future<void> uploadStudentFile(
+    Uri uploadUrl,
+    Stream<List<int>> bytes, {
+    required int contentLength,
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    if (_role != MockRole.contributor) {
+      throw const AuthException('Contributor access is required.');
+    }
+    if (_authentication case final StudentContributionApiAdapter adapter) {
+      await adapter.uploadStudentFile(
+        uploadUrl,
+        bytes,
+        contentLength: contentLength,
+        onProgress: onProgress,
+      );
+      return;
+    }
+    throw const AuthException('A backend student session is required.');
   }
 
   Future<void>? _restoring;
@@ -265,7 +307,7 @@ class MockAuth extends ChangeNotifier {
 
   Future<void> signInWithGoogleIdToken(
     String idToken, {
-    String accountIntent = 'contributor',
+    String accountIntent = 'user',
   }) async {
     final identity = await _authentication.authenticateGoogle(
       idToken: idToken,
@@ -277,7 +319,9 @@ class MockAuth extends ChangeNotifier {
       'contributor' => MockRole.contributor,
       _ => throw const AuthException('Unsupported Google sign-in role.'),
     };
-    if (identity.role != expectedRole) {
+    if (identity.role != expectedRole &&
+        !(expectedRole == MockRole.user &&
+            identity.role == MockRole.contributor)) {
       throw AuthException('This Google account is not a ${expectedRole.name}.');
     }
     if (!DateTime.now().isBefore(identity.expiresAt)) {
@@ -288,7 +332,7 @@ class MockAuth extends ChangeNotifier {
 
   Future<void> signInWithGoogleAccount(
     GoogleSignInAccount account, {
-    String accountIntent = 'contributor',
+    String accountIntent = 'user',
   }) async {
     if (_authentication is! GoogleIdTokenAuthenticationAdapter) {
       throw const AuthException('Google authentication is not configured.');
@@ -364,7 +408,8 @@ class MockAuth extends ChangeNotifier {
       if (_identity != previous) return;
       if (refreshed == null ||
           refreshed.id != previous.id ||
-          refreshed.role != previous.role ||
+          (refreshed.role == MockRole.admin) !=
+              (previous.role == MockRole.admin) ||
           !DateTime.now().isBefore(refreshed.expiresAt)) {
         _clearSession();
         return;
@@ -383,7 +428,8 @@ class MockAuth extends ChangeNotifier {
   int get studentLogouts => _studentLogouts;
 
   Future<void> signOut({bool expired = false}) async {
-    final student = !expired && _role == MockRole.user;
+    final student =
+        !expired && (_role == MockRole.user || _role == MockRole.contributor);
     _refreshTimer?.cancel();
     try {
       // Revoke the latest cookie even if a token rotation is in flight.
@@ -422,5 +468,20 @@ abstract interface class AdminApiAdapter {
     String method,
     String path, {
     Map<String, Object?>? body,
+  });
+}
+
+abstract interface class StudentContributionApiAdapter {
+  Future<Object?> requestStudentApi(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+  });
+
+  Future<void> uploadStudentFile(
+    Uri uploadUrl,
+    Stream<List<int>> bytes, {
+    required int contentLength,
+    void Function(int sent, int total)? onProgress,
   });
 }

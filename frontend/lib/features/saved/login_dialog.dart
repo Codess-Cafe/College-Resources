@@ -35,8 +35,7 @@ Future<bool> showMockLogin(BuildContext context, MockAuth auth) async {
   );
   if (!context.mounted) return false;
   if (role == MockRole.admin) context.go('/admin');
-  if (role == MockRole.contributor) context.go('/contributor');
-  return role == MockRole.user;
+  return role == MockRole.user || role == MockRole.contributor;
 }
 
 // Keep the public page underneath a deep link. The router owns continuation
@@ -72,7 +71,6 @@ class LoginLanding extends StatelessWidget {
             auth: auth,
             initialRole: switch (Uri.tryParse(destination ?? '')?.path) {
               '/admin' => MockRole.admin,
-              '/contributor' => MockRole.contributor,
               _ => MockRole.user,
             },
             onExit: (role) {
@@ -164,7 +162,7 @@ class _LoginDialogState extends State<_LoginDialog> {
                   ),
                   const SizedBox(height: 14),
                   const Text(
-                    'Sign in to save resources, contribute and make the most of your study space.',
+                    'Sign in to save resources and make the most of your study space.',
                   ),
                   const SizedBox(height: 26),
                   _Roles(
@@ -250,7 +248,6 @@ class _Roles extends StatelessWidget {
   final ValueChanged<MockRole>? onSelect;
   static const options = [
     (MockRole.user, 'Student', Icons.school_outlined),
-    (MockRole.contributor, 'Contributor', Icons.menu_book_outlined),
     (MockRole.admin, 'Admin', Icons.shield_outlined),
   ];
 
@@ -273,9 +270,9 @@ class _Roles extends StatelessWidget {
                 child: AnimatedAlign(
                   duration: _motion(context),
                   curve: Curves.easeOutCubic,
-                  alignment: Alignment(index - 1.0, 0),
+                  alignment: Alignment(index * 2.0 - 1.0, 0),
                   child: const FractionallySizedBox(
-                    widthFactor: 1 / 3,
+                    widthFactor: 1 / 2,
                     heightFactor: 1,
                     child: DecoratedBox(
                       decoration: ShapeDecoration(

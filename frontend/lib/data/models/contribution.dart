@@ -9,11 +9,13 @@ class UploadRequest {
     required this.fileName,
     required this.sizeBytes,
     this.mimeType = 'application/pdf',
+    this.institutionId,
   });
 
   final String fileName;
   final int sizeBytes;
   final String mimeType;
+  final String? institutionId;
 
   // Prototype cap. The original schema specifies only a minimum.
   static const maxBytes = 20 * 1024 * 1024;
@@ -38,6 +40,7 @@ class SubmissionRequest {
     required this.rightsBasis,
     this.unitIds = const [],
     this.sourceUrl,
+    this.institutionId,
   });
 
   final String uploadId;
@@ -49,6 +52,7 @@ class SubmissionRequest {
   final String rightsBasis;
   final List<String> unitIds;
   final Uri? sourceUrl;
+  final String? institutionId;
 }
 
 /// Proposed PYQ metadata, stored alongside the original submission fields.
@@ -83,6 +87,8 @@ class ContributionEntry {
     required this.request,
     required this.upload,
     this.contributorId,
+    this.programmeId,
+    this.semester,
     this.pointsAwarded = 0,
     this.exam,
   });
@@ -91,12 +97,16 @@ class ContributionEntry {
   final SubmissionRequest request;
   final UploadRequest upload;
   final String? contributorId;
+  final String? programmeId;
+  final int? semester;
   final int pointsAwarded;
   final ExamDetails? exam;
 
   Map<String, Object?> toJson() => {
     'id': contribution.id,
     'contributorId': contributorId,
+    'programmeId': programmeId,
+    'semester': semester,
     'pointsAwarded': pointsAwarded,
     'resourceId': contribution.resourceId,
     'status': contribution.status.name,
@@ -113,6 +123,7 @@ class ContributionEntry {
     'sourceUrl': request.sourceUrl?.toString(),
     'fileName': upload.fileName,
     'sizeBytes': upload.sizeBytes,
+    if (upload.institutionId != null) 'institutionId': upload.institutionId,
     if (exam case final details?)
       'exam': {
         'year': details.year,
@@ -122,7 +133,7 @@ class ContributionEntry {
   };
 
   factory ContributionEntry.fromJson(Map<String, dynamic> json) {
-    final exam = json['exam'] as Map<String, dynamic>?;
+    final exam = (json['examDetails'] ?? json['exam']) as Map<String, dynamic>?;
     final sourceUrl = json['sourceUrl'] as String?;
     return ContributionEntry(
       contribution: Contribution(
@@ -133,9 +144,12 @@ class ContributionEntry {
         reviewNotes: json['reviewNotes'] as String?,
       ),
       contributorId: json['contributorId'] as String?,
+      programmeId: json['programmeId'] as String?,
+      semester: json['semester'] as int?,
       pointsAwarded: json['pointsAwarded'] as int? ?? 0,
       request: SubmissionRequest(
-        uploadId: json['uploadId'] as String,
+        uploadId: json['uploadId'] as String? ?? '',
+        institutionId: json['institutionId'] as String?,
         title: json['title'] as String,
         courseId: json['courseId'] as String,
         type: AcademicResourceType.values.byName(json['type'] as String),
@@ -148,12 +162,13 @@ class ContributionEntry {
       upload: UploadRequest(
         fileName: json['fileName'] as String,
         sizeBytes: json['sizeBytes'] as int,
+        institutionId: json['institutionId'] as String?,
       ),
       exam: exam == null
           ? null
           : ExamDetails(
-              exam['year'] as int,
-              exam['type'] as String,
+              (exam['examYear'] ?? exam['year']) as int,
+              (exam['examType'] ?? exam['type']) as String,
               exam['isSolved'] as bool,
             ),
     );

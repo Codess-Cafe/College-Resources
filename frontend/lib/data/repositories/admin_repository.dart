@@ -236,6 +236,7 @@ class MockAdminRepository {
         title: entry.request.title.trim(),
         type: entry.request.type,
         documentReference: 'contribution:$contributionId',
+        driveUrl: entry.request.sourceUrl?.toString(),
         approvalStatus: ResourceApprovalStatus.approved,
         publicationStatus: ResourcePublicationStatus.published,
         format: entry.request.format.name,

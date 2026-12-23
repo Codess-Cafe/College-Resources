@@ -7,10 +7,15 @@ import 'package:uuid/uuid.dart';
 import '../models/academic_resource.dart';
 import '../models/contribution.dart';
 import 'academic_repository.dart';
+import '../../features/saved/mock_auth.dart';
 
 abstract interface class ContributionRepository {
   Future<UploadTicket> createUpload(UploadRequest request);
-  Future<void> uploadPdf(UploadTicket ticket, Stream<List<int>> bytes);
+  Future<void> uploadPdf(
+    UploadTicket ticket,
+    Stream<List<int>> bytes, {
+    void Function(int sent, int total)? onProgress,
+  });
   Future<ContributionEntry> submit(
     SubmissionRequest request, {
     ExamDetails? exam,
@@ -71,7 +76,11 @@ class MockContributionRepository implements ContributionRepository {
   }
 
   @override
-  Future<void> uploadPdf(UploadTicket ticket, Stream<List<int>> bytes) async {
+  Future<void> uploadPdf(
+    UploadTicket ticket,
+    Stream<List<int>> bytes, {
+    void Function(int sent, int total)? onProgress,
+  }) async {
     final user = _user;
     final upload = _findUpload(user, ticket.uploadId);
     if (upload.ticket.uploadUrl != ticket.uploadUrl) {
@@ -92,6 +101,7 @@ class MockContributionRepository implements ContributionRepository {
       }
       length += chunk.length;
       contents.add(chunk);
+      onProgress?.call(length, upload.request.sizeBytes);
       if (length > upload.request.sizeBytes) break;
     }
     if (length != upload.request.sizeBytes) {
@@ -339,6 +349,161 @@ class MockContributionRepository implements ContributionRepository {
   @override
   Uint8List? pdfBytesForContribution(String contributionId) =>
       _pdfByContributionId[contributionId];
+}
+
+class BackendContributionRepository implements ContributionRepository {
+  BackendContributionRepository(this._auth);
+
+  final MockAuth _auth;
+  final _uploadSizes = <String, int>{};
+
+  @override
+  Future<UploadTicket> createUpload(UploadRequest request) async {
+    final institutionId = request.institutionId;
+    if (institutionId == null || institutionId.isEmpty) {
+      throw const AuthException('Select an assigned institution.');
+    }
+    final response = await _auth.requestStudentApi(
+      'POST',
+      '/uploads',
+      body: {
+        'fileName': request.fileName,
+        'mimeType': request.mimeType,
+        'sizeBytes': request.sizeBytes,
+        'institutionId': institutionId,
+      },
+    );
+    final data = _object(response, 'The upload service returned invalid data.');
+    final uploadId = _string(data, 'uploadId');
+    _uploadSizes[uploadId] = request.sizeBytes;
+    return UploadTicket(
+      uploadId,
+      Uri.parse(_string(data, 'uploadUrl')),
+      DateTime.parse(_string(data, 'expiresAt')),
+    );
+  }
+
+  @override
+  Future<void> uploadPdf(
+    UploadTicket ticket,
+    Stream<List<int>> bytes, {
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    final size = _uploadSizes[ticket.uploadId];
+    if (size == null) {
+      throw const AuthException('The upload ticket is no longer available.');
+    }
+    await _auth.uploadStudentFile(
+      ticket.uploadUrl,
+      bytes,
+      contentLength: size,
+      onProgress: onProgress,
+    );
+    _uploadSizes.remove(ticket.uploadId);
+  }
+
+  @override
+  Future<ContributionEntry> submit(
+    SubmissionRequest request, {
+    ExamDetails? exam,
+  }) async {
+    final body = <String, Object?>{
+      if (request.uploadId.isEmpty) ...{
+        'sourceType': 'drive',
+        'institutionId': request.institutionId,
+      } else
+        'uploadId': request.uploadId,
+      'title': request.title,
+      'courseId': request.courseId,
+      'type': request.type.name,
+      'format': request.format.name,
+      'unitIds': request.unitIds,
+      'rightsDeclaration': request.rightsDeclaration,
+      'rightsBasis': request.rightsBasis,
+      if (request.sourceUrl != null) 'sourceUrl': request.sourceUrl.toString(),
+      if (exam != null)
+        'examDetails': {
+          'examYear': exam.year,
+          'examType': exam.type,
+          'isSolved': exam.isSolved,
+        },
+    };
+    return _entry(
+      await _auth.requestStudentApi('POST', '/contributions', body: body),
+    );
+  }
+
+  @override
+  Future<List<ContributionEntry>> listMine() async {
+    final response = await _auth.requestStudentApi('GET', '/me/contributions');
+    if (response is! List) {
+      throw const AuthException(
+        'The contribution history response is invalid.',
+      );
+    }
+    return response.map(_entry).toList();
+  }
+
+  @override
+  Future<ContributionEntry?> getMine(String contributionId) async {
+    try {
+      return _entry(
+        await _auth.requestStudentApi(
+          'GET',
+          '/me/contributions/$contributionId',
+        ),
+      );
+    } on AuthException catch (error) {
+      if (error.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<int> pointsMine() async => (await listMine()).fold<int>(
+    0,
+    (total, entry) => total + entry.pointsAwarded,
+  );
+
+  @override
+  Future<List<ContributionEntry>> listForModeration() async {
+    final response = await _auth.requestAdminApi('GET', '/admin/contributions');
+    if (response is! List) {
+      throw const AuthException('The moderation response is invalid.');
+    }
+    return response.map(_entry).toList();
+  }
+
+  @override
+  Future<ContributionEntry> recordReview(
+    String contributionId, {
+    required ContributionStatus decision,
+    required String notes,
+  }) async => _entry(
+    await _auth.requestAdminApi(
+      'POST',
+      '/admin/contributions/$contributionId/reviews',
+      body: {'decision': decision.name, 'notes': notes},
+    ),
+  );
+
+  @override
+  Uint8List? pdfBytesForContribution(String contributionId) => null;
+}
+
+ContributionEntry _entry(Object? value) => ContributionEntry.fromJson(
+  _object(value, 'The contribution service returned invalid data.'),
+);
+
+Map<String, dynamic> _object(Object? value, String message) {
+  if (value is Map<String, dynamic>) return value;
+  throw AuthException(message);
+}
+
+String _string(Map<String, dynamic> value, String key) {
+  final field = value[key];
+  if (field is String && field.isNotEmpty) return field;
+  throw const AuthException('The contribution service returned invalid data.');
 }
 
 class _PendingUpload {

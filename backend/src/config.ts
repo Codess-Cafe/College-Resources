@@ -27,6 +27,7 @@ export interface ServerConfig {
   refreshTtlSeconds: number;
   authCookieName: string;
   authCookieSameSite: "lax" | "strict" | "none";
+  contributionStorageDir?: string;
 }
 
 export const loadConfig = (): ServerConfig => {
@@ -63,5 +64,6 @@ export const loadConfig = (): ServerConfig => {
     refreshTtlSeconds: positiveInteger("REFRESH_TOKEN_TTL_SECONDS", 2_592_000),
     authCookieName: process.env.AUTH_COOKIE_NAME ?? "study_hub_refresh",
     authCookieSameSite: sameSite,
+    contributionStorageDir: process.env.CONTRIBUTION_STORAGE_DIR?.trim() || undefined,
   };
 };
