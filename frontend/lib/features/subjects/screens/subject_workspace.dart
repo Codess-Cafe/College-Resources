@@ -7,7 +7,6 @@ import '../../../core/theme/app_typography.dart';
 import '../../../data/models/subject_offering.dart';
 import '../../search/screens/search_screen.dart';
 import '../../../shared/widgets/tubelight_tab_bar.dart';
-import '../widgets/contextual_assistant.dart';
 import '../widgets/resource_list.dart';
 import '../widgets/syllabus_units.dart';
 
@@ -29,23 +28,6 @@ class SubjectWorkspace extends StatefulWidget {
 class _SubjectWorkspaceState extends State<SubjectWorkspace> {
   late ResourceTab _tab = widget.initialTab;
   final _expanded = <int>{};
-
-  List<String> get _prompts => switch (_tab) {
-    ResourceTab.syllabus => ['Summarize Unit I', 'Plan my syllabus revision'],
-    ResourceTab.notes => [
-      'Make a notes checklist',
-      'Suggest revision questions',
-    ],
-    ResourceTab.pyqs => [
-      'Plan a timed practice session',
-      'Explain how to review my answers',
-    ],
-    ResourceTab.playlists => [
-      'Suggest a viewing order',
-      'Make a video study plan',
-    ],
-    ResourceTab.lab => ['Make a practical checklist', 'Suggest viva questions'],
-  };
 
   @override
   Widget build(BuildContext context) {
@@ -202,14 +184,6 @@ class _SubjectWorkspaceState extends State<SubjectWorkspace> {
                   ),
                 ],
               ),
-            ),
-            ContextualAssistant(
-              desktop: desktop,
-              subject: offering.subject.title,
-              courseId: offering.id,
-              academicContext: academicContext,
-              section: active.label,
-              prompts: _prompts,
             ),
           ],
         );

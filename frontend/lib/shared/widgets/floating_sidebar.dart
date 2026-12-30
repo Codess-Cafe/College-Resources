@@ -10,12 +10,6 @@ import '../../features/saved/saved_session.dart';
 
 const navigationDestinations = [
   (path: '/', label: 'Home', icon: Icons.home_outlined),
-
-  (
-    path: '/ai-assistant',
-    label: 'AI Assistant',
-    icon: Icons.chat_bubble_outline_rounded,
-  ),
   (
     path: '/contributions',
     label: 'Contributions',
@@ -58,7 +52,6 @@ class FloatingSidebar extends StatelessWidget {
                   onPressed: () async {
                     final session = SavedSession.maybeOf(context);
                     const protected = {
-                      '/ai-assistant',
                       '/profile',
                       '/saved',
                       '/contributions',
