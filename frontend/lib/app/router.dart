@@ -6,7 +6,6 @@ import '../shared/widgets/not_found_page.dart';
 import '../shared/widgets/study_states.dart';
 import '../data/models/subject_offering.dart';
 import '../data/repositories/resource_repository.dart';
-import '../features/ai/ai_assistant_page.dart';
 import '../features/contributions/contribution_page.dart';
 import '../features/profile/profile_page.dart';
 import '../features/reader/pdf_document.dart';
@@ -30,7 +29,6 @@ GoRouter createRouter({PdfSource pdfSource = bundledPdf, MockAuth? auth}) {
     '/profile',
     '/contributions',
     '/saved',
-    '/ai-assistant',
   };
   var studentLogouts = auth?.studentLogouts;
   return GoRouter(
@@ -104,7 +102,7 @@ GoRouter createRouter({PdfSource pdfSource = bundledPdf, MockAuth? auth}) {
               return role == MockRole.admin ? '/admin' : '/';
             }
             if (role == MockRole.admin &&
-                {'/profile', '/saved', '/ai-assistant'}.contains(location)) {
+                {'/profile', '/saved'}.contains(location)) {
               return '/admin';
             }
             return null;
@@ -173,10 +171,6 @@ GoRouter createRouter({PdfSource pdfSource = bundledPdf, MockAuth? auth}) {
             builder: (_, _) => const ContributionPage(),
           ),
           GoRoute(path: '/profile', builder: (_, _) => const ProfilePage()),
-          GoRoute(
-            path: '/ai-assistant',
-            builder: (_, _) => const AIAssistantPage(),
-          ),
           GoRoute(
             path: '/reader/:resourceId',
             builder: (context, state) {

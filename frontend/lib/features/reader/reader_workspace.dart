@@ -9,13 +9,11 @@ import 'package:go_router/go_router.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
-
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../data/models/academic_resource.dart';
 import '../../data/models/subject_offering.dart';
 import '../../data/repositories/resource_repository.dart';
-import '../subjects/widgets/contextual_assistant.dart';
 import 'pdf_document.dart';
 import 'pdf_end_navigation.dart';
 import 'pdf_viewport.dart';
@@ -664,25 +662,6 @@ class _ReaderWorkspaceState extends State<ReaderWorkspace> {
                                 ? null
                                 : () => _open(previous),
                             onNext: next == null ? null : () => _open(next),
-                          ),
-                        if (!widget.fullscreen)
-                          ContextualAssistant(
-                            desktop: desktop,
-                            initiallyOpen: false,
-                            subject: widget.offering.subject.title,
-                            academicContext: widget.offering.institution,
-                            section: 'this PDF',
-                            documentTitle: widget.resource.title,
-                            resourceId: widget.resource.id,
-                            courseId: widget.offering.id,
-                            resourceFileId: widget.resource.fixtureFileId,
-                            pageNumber: _page,
-                            prompts: const [
-                              'Summarize this document',
-                              'Explain this page',
-                              'Generate practice questions',
-                              'Create short revision notes',
-                            ],
                           ),
                       ],
                     ),

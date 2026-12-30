@@ -41,9 +41,6 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     final home = widget.path == '/';
-    final typingInAssistant =
-        widget.path == '/ai-assistant' &&
-        MediaQuery.viewInsetsOf(context).bottom > 0;
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -71,7 +68,7 @@ class _AppShellState extends State<AppShell> {
                   compact,
                   reducedMotion,
                   constraints.maxWidth,
-                  hideHeader: typingInAssistant,
+                  hideHeader: false,
                 ),
               if (!compact && !widget.fullscreen)
                 Align(
@@ -86,7 +83,7 @@ class _AppShellState extends State<AppShell> {
             ],
           ),
           bottomNavigationBar:
-              compact && !widget.fullscreen && !typingInAssistant
+              compact && !widget.fullscreen
               ? SafeArea(
                   top: false,
                   minimum: const EdgeInsets.fromLTRB(10, 4, 10, 8),

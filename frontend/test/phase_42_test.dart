@@ -166,44 +166,6 @@ void main() {
     expect(find.byTooltip('Contributions'), findsNothing);
   });
 
-  testWidgets(
-    'guest AI sidebar auth preserves page and resumes on desktop/mobile',
-    (tester) async {
-      for (final size in [const Size(1100, 850), const Size(390, 780)]) {
-        final router = await _launch(tester, '/', size: size);
-        await _tap(tester, find.byTooltip('AI Assistant'));
-        expect(find.text('Welcome back.'), findsOneWidget);
-        expect(router.routeInformationProvider.value.uri.path, '/');
-
-        await _tap(tester, find.text('Continue as guest'));
-        expect(router.routeInformationProvider.value.uri.path, '/');
-        expect(find.text('What are we studying?'), findsOneWidget);
-
-        await _tap(tester, find.byTooltip('AI Assistant'));
-        await _tap(tester, find.text('Continue with Google'));
-        expect(router.routeInformationProvider.value.uri.path, '/ai-assistant');
-        if (size.width < 820) {
-          await _tap(tester, find.byTooltip('Show conversation history'));
-        }
-        expect(find.text('Recent conversations'), findsOneWidget);
-
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pumpAndSettle();
-      }
-    },
-  );
-
-  testWidgets('direct guest AI links wait for authentication', (tester) async {
-    final router = await _launch(tester, '/ai-assistant');
-    expect(router.routeInformationProvider.value.uri.path, '/login');
-    expect(find.text('Welcome back.'), findsOneWidget);
-    expect(find.text('Recent conversations'), findsNothing);
-
-    await _tap(tester, find.text('Continue with Google'));
-    expect(router.routeInformationProvider.value.uri.path, '/ai-assistant');
-    expect(find.text('Recent conversations'), findsOneWidget);
-  });
-
   testWidgets('validated PDF submission flows through to profile on mobile', (
     tester,
   ) async {
@@ -331,90 +293,6 @@ void main() {
     await _tap(tester, find.text('Continue with Google'));
     expect(find.text('Asha Sharma'), findsOneWidget);
     expect(find.text('NSUT'), findsOneWidget);
-  });
-
-  testWidgets('AI suggestions, academic context and conversation switching', (
-    tester,
-  ) async {
-    await _launch(tester, '/ai-assistant', signedIn: true);
-    await _tap(tester, find.text('Add academic context'));
-    await _pick(tester, 'Institution', 'DTU');
-    await _pick(tester, 'Programme / branch', 'Computer Science');
-    await _pick(tester, 'Semester', 'Semester 4');
-    await _pick(tester, 'Course', 'Database Management Systems');
-    await _pick(tester, 'Syllabus unit (optional)', 'Unit 1');
-    await _pick(tester, 'PDF (optional)', 'Unit 1 Complete');
-    await _pick(tester, 'Page (optional)', 'Page 2');
-    await _tap(tester, find.text('Apply context'));
-    expect(find.textContaining('Unit 1 Complete · Page 2'), findsOneWidget);
-    await _tap(tester, find.text('Create a revision plan'));
-    await tester.pump(const Duration(milliseconds: 650));
-    await tester.pumpAndSettle();
-    expect(
-      find.textContaining(
-        'Mock reply · Pick one topic from Database Management Systems',
-      ),
-      findsOneWidget,
-    );
-    await _tap(tester, find.text('New conversation'));
-    await _tap(tester, find.text('Quiz me on a subject'));
-    await tester.pump(const Duration(milliseconds: 650));
-    await tester.pumpAndSettle();
-    expect(
-      find.textContaining('Mock reply · Try this practice format'),
-      findsOneWidget,
-    );
-    await _tap(tester, find.widgetWithText(ListTile, 'Create a revision plan'));
-    expect(find.textContaining('Mock reply · Pick one topic'), findsOneWidget);
-    await _tap(tester, find.byTooltip('Delete conversation').last);
-    await _tap(tester, find.text('Delete'));
-    expect(
-      find.widgetWithText(ListTile, 'Create a revision plan'),
-      findsNothing,
-    );
-  });
-
-  testWidgets('AI drawer and composer fit with a mobile keyboard', (
-    tester,
-  ) async {
-    await _launch(
-      tester,
-      '/ai-assistant',
-      signedIn: true,
-      size: const Size(320, 600),
-    );
-    await _tap(tester, find.byTooltip('Show conversation history'));
-    expect(find.text('Recent conversations'), findsOneWidget);
-    await _tap(tester, find.text('New conversation'));
-    await tester.enterText(_field('Message'), 'Explain memory paging.');
-    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-    addTearDown(tester.view.resetViewInsets);
-    await tester.pumpAndSettle();
-    expect(tester.getBottomLeft(_field('Message')).dy, lessThanOrEqualTo(300));
-    expect(tester.takeException(), isNull);
-    await _tap(tester, find.byTooltip('Send message'));
-    await tester.pump(const Duration(milliseconds: 650));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Mock reply'), findsOneWidget);
-  });
-
-  testWidgets('floating assistant uses the signed-in AI job service', (
-    tester,
-  ) async {
-    await _launch(tester, '/subjects/dtu-cse-s4-dbms', signedIn: true);
-    final input = find.byWidgetPredicate(
-      (widget) =>
-          widget is TextField &&
-          widget.decoration?.hintText == 'Enter a mock message',
-    );
-    await tester.enterText(input, 'How does indexing work?');
-    await _tap(tester, find.byTooltip('Send mock message'));
-    await tester.pump(const Duration(milliseconds: 650));
-    await tester.pumpAndSettle();
-    expect(
-      find.textContaining('Mock reply · Try breaking your question'),
-      findsOneWidget,
-    );
   });
 
   testWidgets(

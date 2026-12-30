@@ -14,7 +14,6 @@ import 'package:codess_study_hub/features/saved/saved_session.dart';
 
 import 'student_google_fixture.dart';
 
-import 'package:codess_study_hub/features/subjects/widgets/contextual_assistant.dart';
 import 'package:codess_study_hub/shared/widgets/resources/resource_tile.dart';
 import 'package:codess_study_hub/shared/widgets/resources/resource_grid.dart';
 import 'package:codess_study_hub/shared/widgets/study_states.dart';
@@ -238,12 +237,6 @@ void main() {
         (await SharedPreferences.getInstance()).getInt('reader.page.$_first'),
         1,
       );
-      expect(
-        tester
-            .widget<ContextualAssistant>(find.byType(ContextualAssistant))
-            .pageNumber,
-        1,
-      );
       await _tap(tester, find.byKey(const ValueKey('thumbnail-2')));
       expect(back, findsOneWidget);
     },
@@ -338,12 +331,7 @@ void main() {
       final arrow = tester.getRect(find.byTooltip('Open next PDF'));
       expect(viewport.intersect(arrow), arrow);
       expect(arrow.height, greaterThanOrEqualTo(40));
-      final assistant = find.byTooltip('Open mock AI assistant');
-      if (viewport.height >= 64) {
-        expect(arrow.overlaps(tester.getRect(assistant)), isFalse);
-      } else {
-        expect(assistant, findsNothing);
-      }
+      expect(find.byTooltip('Open mock AI assistant'), findsNothing);
       await _tap(tester, back);
       expect(find.text('1 / 1'), findsOneWidget);
     });
@@ -458,7 +446,7 @@ void main() {
     }
   });
 
-  testWidgets('wheel and touch scroll update page, thumbnail and AI context', (
+  testWidgets('wheel and touch scroll update page and thumbnail state', (
     tester,
   ) async {
     await _launch(tester, readerPath(_first));
@@ -489,12 +477,6 @@ void main() {
       isTrue,
     );
     expect(controller.currentZoom, closeTo(start, .01));
-    expect(
-      tester
-          .widget<ContextualAssistant>(find.byType(ContextualAssistant))
-          .pageNumber,
-      2,
-    );
     await _tap(tester, find.byKey(const ValueKey('thumbnail-1')));
     expect(find.text('1 / 2'), findsOneWidget);
     await tester.drag(viewer, const Offset(0, -465));
@@ -613,17 +595,13 @@ void main() {
   );
 
   testWidgets(
-    'document switching moves the active light and updates assistant context',
+    'document switching moves the active light and updates reader content',
     (tester) async {
       final router = await _launch(tester, readerPath(_first));
       final initial = tester.getTopLeft(find.byKey(_light)).dy;
-      await _tap(tester, find.byTooltip('Open mock AI assistant'));
+
       await _tap(tester, find.byTooltip('Next page'));
-      var assistant = tester.widget<ContextualAssistant>(
-        find.byType(ContextualAssistant),
-      );
-      expect(assistant.pageNumber, 2);
-      expect(assistant.resourceId, _first);
+
       await _tap(
         tester,
         find.descendant(
@@ -631,24 +609,22 @@ void main() {
           matching: find.text('Normalization and SQL Queries'),
         ),
       );
+
       expect(
         router.routeInformationProvider.value.uri.path,
         readerPath(_second),
       );
+
       expect(_title(tester), 'Normalization and SQL Queries');
+
       expect(tester.getTopLeft(find.byKey(_light)).dy, greaterThan(initial));
+
       expect(
         tester.getTopLeft(find.byKey(_light)).dy,
         tester.getTopLeft(_row(_second)).dy + 12,
       );
-      assistant = tester.widget<ContextualAssistant>(
-        find.byType(ContextualAssistant),
-      );
-      expect(assistant.resourceId, _second);
-      expect(assistant.documentTitle, _title(tester));
-      expect(assistant.subject, 'Database Management Systems');
-      expect(assistant.pageNumber, 1);
-      expect(find.text('Explain this page'), findsOneWidget);
+
+      expect(find.byTooltip('Open mock AI assistant'), findsNothing);
     },
   );
 

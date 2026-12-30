@@ -165,39 +165,31 @@ void main() {
     expect(find.text('Semester 4 subjects'), findsOneWidget);
   });
 
-  testWidgets(
-    'Compact workspace scrolls its tabs and shows an assistant sheet above navigation',
-    (tester) async {
-      await _openOffering(
-        tester,
-        'dtu-cse-s4-dbms',
-        size: const Size(320, 700),
-      );
-      expect(find.byType(SubjectSearchField), findsNothing);
-      final lab = find.text('Lab');
-      final tabs = find
-          .ancestor(of: lab, matching: find.byType(SingleChildScrollView))
-          .first;
-      await tester.ensureVisible(tabs);
-      await tester.drag(tabs, const Offset(-160, 0), warnIfMissed: true);
-      await tester.pumpAndSettle();
-      await _tap(tester, lab);
-      expect(find.byType(ResourceGrid), findsOneWidget);
-      expect(find.text('Complete DBMS Practical File'), findsOneWidget);
-      await _tap(tester, find.byTooltip('Open mock AI assistant'));
-      expect(find.text('AI Assistant · Mock'), findsOneWidget);
-      expect(find.text('Try a prompt for Lab'), findsOneWidget);
-      expect(
-        tester.getBottomLeft(find.byTooltip('Close assistant')).dy,
-        lessThan(tester.getTopLeft(find.byTooltip('Profile')).dy),
-      );
-      await tester.binding.setSurfaceSize(const Size(700, 360));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      await _tap(tester, find.byTooltip('Close assistant'));
-      expect(find.byTooltip('Close assistant').hitTestable(), findsNothing);
-    },
-  );
+  testWidgets('Compact workspace keeps subject resources accessible', (
+    tester,
+  ) async {
+    await _openOffering(tester, 'dtu-cse-s4-dbms', size: const Size(320, 700));
+
+    expect(find.byType(SubjectSearchField), findsNothing);
+
+    final lab = find.text('Lab');
+    final tabs = find
+        .ancestor(of: lab, matching: find.byType(SingleChildScrollView))
+        .first;
+
+    await tester.ensureVisible(tabs);
+    await tester.drag(tabs, const Offset(-160, 0));
+    await tester.pumpAndSettle();
+
+    await _tap(tester, lab);
+
+    expect(find.byType(ResourceGrid), findsOneWidget);
+    expect(find.text('Complete DBMS Practical File'), findsOneWidget);
+
+    expect(find.text('AI Assistant · Mock'), findsNothing);
+    expect(find.byTooltip('Open mock AI assistant'), findsNothing);
+    expect(find.byTooltip('Close assistant'), findsNothing);
+  });
 
   testWidgets(
     'Desktop assistant moves, resizes, updates prompts and preserves mock messages',
