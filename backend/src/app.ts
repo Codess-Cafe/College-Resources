@@ -13,6 +13,9 @@ import { requireContributor } from "./auth/admin_authorization.js";
 import { createInstitutionAccessRouter } from "./institution_access/routes.js";
 import { InstitutionAccessService } from "./institution_access/service.js";
 import type { InstitutionAccessStore } from "./institution_access/types.js";
+import { createInstitutionRequestRouter } from "./institution_requests/routes.js";
+import { InstitutionRequestService } from "./institution_requests/service.js";
+import type { InstitutionRequestStore } from "./institution_requests/types.js";
 import { createContributionRouter } from "./contributions/routes.js";
 import type { ContributionService } from "./contributions/service.js";
 
@@ -23,6 +26,7 @@ export const createApp = (
   institutionAccessStore: InstitutionAccessStore,
   contributionService?: ContributionService,
   integration?: express.Router,
+  institutionRequestStore?: InstitutionRequestStore,
 ) => {
   const app = express();
   app.disable("x-powered-by");
@@ -70,6 +74,15 @@ export const createApp = (
       new InstitutionAccessService(institutionAccessStore),
     ),
   );
+  if (institutionRequestStore) {
+    app.use(
+      "/api/v1",
+      createInstitutionRequestRouter(
+        service,
+        new InstitutionRequestService(institutionRequestStore),
+      ),
+    );
+  }
   if (integration) app.use("/api/v1", integration);
   if (contributionService) {
     app.use(

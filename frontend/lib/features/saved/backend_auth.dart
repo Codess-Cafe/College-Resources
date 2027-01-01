@@ -24,7 +24,8 @@ class BackendAuthenticationAdapter
     implements
         GoogleIdTokenAuthenticationAdapter,
         AdminApiAdapter,
-        StudentContributionApiAdapter {
+        StudentContributionApiAdapter,
+        InstitutionRequestApiAdapter {
   BackendAuthenticationAdapter({
     http.Client? client,
     AuthTokenStore? tokenStore,
@@ -203,6 +204,7 @@ class BackendAuthenticationAdapter
     final supportedPath =
         path == '/institutions' ||
         path.startsWith('/admin/institutions') ||
+        path.startsWith('/admin/institution-requests') ||
         path.startsWith('/admin/institution-access/') ||
         path.startsWith('/admin/contributors') ||
         path.startsWith('/admin/contributor-institution-assignments/') ||
@@ -219,6 +221,34 @@ class BackendAuthenticationAdapter
       return jsonDecode(response.body);
     } on FormatException {
       throw const AuthException('The administrator API returned invalid JSON.');
+    }
+  }
+
+  @override
+  Future<Object?> submitInstitutionRequest({
+    required String collegeName,
+    required String branchName,
+    required int semester,
+    String? subjectName,
+  }) async {
+    final response = await _send(
+      'POST',
+      '/institution-requests',
+      body: {
+        'collegeName': collegeName,
+        'branchName': branchName,
+        'semester': semester,
+        if (subjectName != null && subjectName.trim().isNotEmpty)
+          'subjectName': subjectName.trim(),
+      },
+    );
+    if (response.body.isEmpty) return null;
+    try {
+      return jsonDecode(response.body);
+    } on FormatException {
+      throw const AuthException(
+        'The institution request API returned invalid JSON.',
+      );
     }
   }
 

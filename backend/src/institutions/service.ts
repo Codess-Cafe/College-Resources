@@ -74,6 +74,18 @@ const normalizeFields = (
   return fields;
 };
 
+export const validateInstitutionCreateInput = (
+  input: unknown,
+): Required<InstitutionFields> => {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    throw new AuthError(400, "invalid_institution", "A JSON object is required.");
+  }
+  return normalizeFields(
+    input as Record<string, unknown>,
+    false,
+  ) as Required<InstitutionFields>;
+};
+
 const raiseIfDuplicate = (error: unknown): never => {
   if (
     typeof error === "object" &&
