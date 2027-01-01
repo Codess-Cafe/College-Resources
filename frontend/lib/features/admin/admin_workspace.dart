@@ -15,10 +15,12 @@ import '../../data/repositories/institution_access_repository.dart';
 import '../saved/saved_session.dart';
 import 'contributor_management_section.dart';
 import 'institution_management_section.dart';
+import 'institution_requests_section.dart';
 
 enum _AdminSection {
   overview('Overview', Icons.space_dashboard_outlined),
   institutions('Institutions', Icons.account_balance_outlined),
+  institutionRequests('Institution Requests', Icons.playlist_add_outlined),
   contributors('Contributors', Icons.groups_outlined),
   contributions('Contributions', Icons.rate_review_outlined),
   resources('Resources', Icons.library_books_outlined),
@@ -203,10 +205,12 @@ class _AdminWorkspaceState extends State<AdminWorkspace> {
             children: [
               for (final section in [
                 _AdminSection.institutions,
+                _AdminSection.institutionRequests,
                 _AdminSection.contributors,
                 ..._AdminSection.values.where(
                   (section) =>
                       section != _AdminSection.institutions &&
+                      section != _AdminSection.institutionRequests &&
                       section != _AdminSection.contributors,
                 ),
               ])
@@ -348,6 +352,8 @@ class _AdminWorkspaceState extends State<AdminWorkspace> {
                   Text(switch (_section) {
                     _AdminSection.institutions =>
                       'Manage institutions through the connected backend API.',
+                    _AdminSection.institutionRequests =>
+                      'Review student requests for missing colleges and link added institutions.',
                     _AdminSection.contributors => 'Contributor access requests use the connected backend API.',
                     _ => 'Platform administration tools.',
                   }, style: TextStyle(color: AppColors.muted, fontSize: 12)),
@@ -382,6 +388,9 @@ class _AdminWorkspaceState extends State<AdminWorkspace> {
           ),
           _AdminSection.institutions => InstitutionManagementSection(
             repository: session.institutions,
+          ),
+          _AdminSection.institutionRequests => InstitutionRequestsSection(
+            repository: session.institutionRequests,
           ),
         },
       ),

@@ -43,3 +43,6 @@ export const requireAdmin = (service: AuthService): RequestHandler =>
 
 export const requireContributor = (service: AuthService): RequestHandler =>
   requireRole(service, "contributor");
+
+export const requireStudent = (service: AuthService): RequestHandler =>
+  requireRole(service, "user");

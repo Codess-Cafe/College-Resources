@@ -119,6 +119,13 @@ class _CatalogRequestDialogState extends State<_CatalogRequestDialog> {
         subject: _subject.text,
       );
       if (mounted) Navigator.of(context).pop(true);
+    } on AuthException catch (error) {
+      if (mounted) {
+        setState(() {
+          _sending = false;
+          _error = error.message;
+        });
+      }
     } on FormatException catch (error) {
       if (mounted) {
         setState(() {

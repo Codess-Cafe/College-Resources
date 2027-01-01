@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../data/repositories/saved_resource_repository.dart';
 import '../../data/repositories/ai_repository.dart';
 import '../../data/repositories/catalog_request_repository.dart';
+import '../../data/repositories/institution_request_repository.dart';
 import '../../data/repositories/contribution_repository.dart';
 import '../../data/repositories/profile_repository.dart';
 import '../../data/repositories/admin_repository.dart';
@@ -40,8 +41,12 @@ class SavedSessionState extends State<SavedSession> {
           () => auth.userId,
           canModerate: () => auth.role?.canModerate ?? false,
         );
+  late final InstitutionRequestRepository institutionRequests =
+      InstitutionRequestRepository(auth);
   late final CatalogRequestRepository catalogRequests =
-      MockCatalogRequestRepository(_preferences);
+      auth.hasInstitutionRequestApi
+      ? BackendCatalogRequestRepository(institutionRequests)
+      : MockCatalogRequestRepository(_preferences);
   late final ProfileRepository profiles = MockProfileRepository(
     _preferences,
     () => auth.userId,

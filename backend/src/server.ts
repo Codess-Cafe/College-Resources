@@ -7,6 +7,7 @@ import { PostgresAuthStore } from "./auth/postgres_store.js";
 import { AuthService } from "./auth/service.js";
 import { PostgresInstitutionStore } from "./institutions/postgres_store.js";
 import { PostgresInstitutionAccessStore } from "./institution_access/postgres_store.js";
+import { PostgresInstitutionRequestStore } from "./institution_requests/postgres_store.js";
 import { PostgresContributionStore } from "./contributions/postgres_store.js";
 import { ContributionService, UnavailableAcademicCatalog } from "./contributions/service.js";
 import { LocalPrivateFileStorage } from "./contributions/private_storage.js";
@@ -16,6 +17,7 @@ const pool = new Pool({ connectionString: config.databaseUrl });
 const store = new PostgresAuthStore(pool);
 const institutionStore = new PostgresInstitutionStore(pool);
 const institutionAccessStore = new PostgresInstitutionAccessStore(pool);
+const institutionRequestStore = new PostgresInstitutionRequestStore(pool);
 const contributionStorage = new LocalPrivateFileStorage(
   config.contributionStorageDir,
 );
@@ -46,6 +48,7 @@ const app = createApp(
   institutionAccessStore,
   contributions,
   integrationRouter(pool, contributionStorage),
+  institutionRequestStore,
 );
 
 const server = app.listen(config.port, () => {

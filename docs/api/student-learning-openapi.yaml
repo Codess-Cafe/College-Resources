@@ -1073,6 +1073,162 @@ paths:
                   enum:
                   - published
                   - unpublished
+  /institution-requests:
+    post:
+      tags:
+      - Administration
+      summary: Submit a missing-college request
+      description: >-
+        Student (`user`) role required. Contributors and administrators are rejected.
+        Student identity (user ID, name, email) is derived strictly from the authenticated session;
+        any identity fields supplied in the request body are ignored.
+      x-phase: MVP
+      operationId: create_institution_request
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateInstitutionRequest'
+      responses:
+        '201':
+          description: Created institution request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstitutionRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /admin/institution-requests:
+    get:
+      tags:
+      - Administration
+      summary: List student institution requests
+      description: Administrator role required. Supports status filter, search (college, branch, subject, student name, student email), and pagination.
+      x-phase: MVP
+      operationId: list_admin_institution_requests
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum: [all, pending, in_review, added, rejected, duplicate]
+          default: all
+      - name: search
+        in: query
+        schema:
+          type: string
+          maxLength: 100
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: Paginated list of institution requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstitutionRequestPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /admin/institution-requests/{id}:
+    get:
+      tags:
+      - Administration
+      summary: Get institution request details
+      description: Administrator role required.
+      x-phase: MVP
+      operationId: get_admin_institution_request
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Institution request detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstitutionRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags:
+      - Administration
+      summary: Review or update an institution request
+      description: >-
+        Administrator role required. Enforces transitions pending -> in_review -> added|rejected|duplicate
+        (and pending -> added|rejected|duplicate). Marking as added requires either linkedInstitutionId
+        or newInstitution (created and linked atomically).
+      x-phase: MVP
+      operationId: review_admin_institution_request
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewInstitutionRequest'
+      responses:
+        '200':
+          description: Updated institution request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstitutionRequestReviewResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /admin/institutions:
     get:
       tags:
@@ -3133,6 +3289,113 @@ components:
       - id
       - status
       - sessionId
+    CreateInstitutionRequest:
+      type: object
+      required:
+      - collegeName
+      - branchName
+      - semester
+      properties:
+        collegeName:
+          type: string
+          minLength: 2
+          maxLength: 100
+        branchName:
+          type: string
+          minLength: 2
+          maxLength: 100
+        semester:
+          type: integer
+          minimum: 1
+          maximum: 8
+        subjectName:
+          type: string
+          nullable: true
+          minLength: 2
+          maxLength: 120
+    InstitutionRequestStatus:
+      type: string
+      enum: [pending, in_review, added, rejected, duplicate]
+    LinkedInstitutionSummary:
+      type: object
+      required: [id, name, shortName, slug, isActive]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        shortName: { type: string }
+        slug: { type: string }
+        isActive: { type: boolean }
+    InstitutionRequest:
+      type: object
+      required:
+      - id
+      - studentUserId
+      - studentName
+      - studentEmail
+      - collegeName
+      - branchName
+      - semester
+      - status
+      - createdAt
+      - updatedAt
+      properties:
+        id: { type: string, format: uuid }
+        studentUserId: { type: string, format: uuid }
+        studentName: { type: string }
+        studentEmail: { type: string, format: email }
+        collegeName: { type: string }
+        branchName: { type: string }
+        semester: { type: integer, minimum: 1, maximum: 8 }
+        subjectName: { type: string, nullable: true }
+        status: { $ref: '#/components/schemas/InstitutionRequestStatus' }
+        reviewNotes: { type: string, nullable: true }
+        linkedInstitutionId: { type: string, format: uuid, nullable: true }
+        linkedInstitution:
+          allOf:
+          - $ref: '#/components/schemas/LinkedInstitutionSummary'
+          nullable: true
+        duplicateOfRequestId: { type: string, format: uuid, nullable: true }
+        reviewedBy: { type: string, format: uuid, nullable: true }
+        reviewerName: { type: string, nullable: true }
+        reviewedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    InstitutionRequestPage:
+      type: object
+      required: [items, total, page, pageSize]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/InstitutionRequest' }
+        total: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
+    ReviewInstitutionRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [in_review, added, rejected, duplicate]
+        reviewNotes: { type: string, nullable: true, maxLength: 2000 }
+        linkedInstitutionId: { type: string, format: uuid, nullable: true }
+        duplicateOfRequestId: { type: string, format: uuid, nullable: true }
+        newInstitution:
+          type: object
+          required: [name, shortName, slug, websiteUrl]
+          properties:
+            name: { type: string, maxLength: 200 }
+            shortName: { type: string, maxLength: 60 }
+            slug: { type: string, maxLength: 120 }
+            websiteUrl: { type: string, format: uri, maxLength: 2048 }
+    InstitutionRequestReviewResult:
+      type: object
+      required: [request]
+      properties:
+        request: { $ref: '#/components/schemas/InstitutionRequest' }
+        createdInstitution:
+          type: object
+          nullable: true
   responses:
     BadRequest:
       description: Invalid request

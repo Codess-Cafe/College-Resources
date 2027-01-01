@@ -140,6 +140,8 @@ class MockAuth extends ChangeNotifier {
       _identity != null ||
       (_role == MockRole.user || _role == MockRole.contributor);
   bool get hasStudentApi => _authentication is StudentContributionApiAdapter;
+  bool get hasInstitutionRequestApi =>
+      _authentication is InstitutionRequestApiAdapter;
   Set<String> get assignedInstitutes =>
       Set<String>.unmodifiable(_assignedInstitutes);
   bool get isExpired =>
@@ -179,6 +181,28 @@ class MockAuth extends ChangeNotifier {
     throw const AuthException(
       'Institute access requests require a backend contributor session.',
     );
+  }
+
+  Future<Object?> submitInstitutionRequest({
+    required String collegeName,
+    required String branchName,
+    required int semester,
+    String? subjectName,
+  }) async {
+    if (_role != MockRole.user) {
+      throw const AuthException(
+        'Only authenticated students can submit institution requests.',
+      );
+    }
+    if (_authentication case final InstitutionRequestApiAdapter adapter) {
+      return adapter.submitInstitutionRequest(
+        collegeName: collegeName,
+        branchName: branchName,
+        semester: semester,
+        subjectName: subjectName,
+      );
+    }
+    throw const AuthException('A backend student session is required.');
   }
 
   Future<Object?> requestStudentApi(
@@ -468,6 +492,15 @@ abstract interface class AdminApiAdapter {
     String method,
     String path, {
     Map<String, Object?>? body,
+  });
+}
+
+abstract interface class InstitutionRequestApiAdapter {
+  Future<Object?> submitInstitutionRequest({
+    required String collegeName,
+    required String branchName,
+    required int semester,
+    String? subjectName,
   });
 }
 

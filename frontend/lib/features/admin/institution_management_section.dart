@@ -60,10 +60,7 @@ class _InstitutionManagementSectionState
   }
 
   Future<void> _create() async {
-    final fields = await showDialog<_InstitutionFields>(
-      context: context,
-      builder: (_) => const _InstitutionFormDialog(),
-    );
+    final fields = await showInstitutionFormDialog(context);
     if (fields == null || !mounted) return;
     try {
       await widget.repository.create(
@@ -81,9 +78,9 @@ class _InstitutionManagementSectionState
   }
 
   Future<void> _edit(Institution institution) async {
-    final fields = await showDialog<_InstitutionFields>(
-      context: context,
-      builder: (_) => _InstitutionFormDialog(institution: institution),
+    final fields = await showInstitutionFormDialog(
+      context,
+      institution: institution,
     );
     if (fields == null || !mounted) return;
     try {
@@ -336,8 +333,20 @@ class _InstitutionManagementSectionState
   );
 }
 
-class _InstitutionFields {
-  const _InstitutionFields({
+Future<InstitutionFormFields?> showInstitutionFormDialog(
+  BuildContext context, {
+  Institution? institution,
+  String? initialName,
+}) => showDialog<InstitutionFormFields>(
+  context: context,
+  builder: (_) => _InstitutionFormDialog(
+    institution: institution,
+    initialName: initialName,
+  ),
+);
+
+class InstitutionFormFields {
+  const InstitutionFormFields({
     required this.name,
     required this.shortName,
     required this.slug,
@@ -351,9 +360,10 @@ class _InstitutionFields {
 }
 
 class _InstitutionFormDialog extends StatefulWidget {
-  const _InstitutionFormDialog({this.institution});
+  const _InstitutionFormDialog({this.institution, this.initialName});
 
   final Institution? institution;
+  final String? initialName;
 
   @override
   State<_InstitutionFormDialog> createState() => _InstitutionFormDialogState();
@@ -361,7 +371,9 @@ class _InstitutionFormDialog extends StatefulWidget {
 
 class _InstitutionFormDialogState extends State<_InstitutionFormDialog> {
   final _formKey = GlobalKey<FormState>();
-  late final _name = TextEditingController(text: widget.institution?.name);
+  late final _name = TextEditingController(
+    text: widget.institution?.name ?? widget.initialName,
+  );
   late final _shortName = TextEditingController(
     text: widget.institution?.shortName,
   );
@@ -406,7 +418,7 @@ class _InstitutionFormDialogState extends State<_InstitutionFormDialog> {
     if (!_formKey.currentState!.validate()) return;
     Navigator.pop(
       context,
-      _InstitutionFields(
+      InstitutionFormFields(
         name: _name.text.trim(),
         shortName: _shortName.text.trim(),
         slug: _slug.text.trim(),
